@@ -11,7 +11,10 @@
 set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
 export HF_HOME=$PWD/hf_home
-export HF_TOKEN_PATH=$HOME/.cache/huggingface/token
+export HF_TOKEN_PATH=${HF_TOKEN_PATH:-$HOME/.cache/huggingface/token}
+if [ ! -f "$HF_TOKEN_PATH" ] && [ -f "$HOME/scratch/hf_cache/token" ]; then
+  export HF_TOKEN_PATH=$HOME/scratch/hf_cache/token
+fi
 .conda-env/bin/python - "$@" <<'PY'
 import os
 import sys
