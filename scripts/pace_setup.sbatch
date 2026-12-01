@@ -11,11 +11,15 @@ cd "$SLURM_SUBMIT_DIR"
 ROOT=$PWD
 ENV_DIR=$ROOT/.conda-env
 export HF_HOME=$ROOT/hf_home
-export HF_TOKEN_PATH=$HOME/.cache/huggingface/token
+export HF_TOKEN_PATH=${HF_TOKEN_PATH:-$HOME/.cache/huggingface/token}
+if [ ! -f "$HF_TOKEN_PATH" ] && [ -f "$HOME/scratch/hf_cache/token" ]; then
+  export HF_TOKEN_PATH=$HOME/scratch/hf_cache/token
+fi
 export PIP_CACHE_DIR=$ROOT/.pip-cache
 export CONDA_PKGS_DIRS=$ROOT/.conda-pkgs
 
-source "$HOME/miniconda3/etc/profile.d/conda.sh"
+module load anaconda3/2023.03
+source "$(conda info --base)/etc/profile.d/conda.sh"
 [ -x "$ENV_DIR/bin/python" ] || conda create -y -p "$ENV_DIR" --override-channels -c conda-forge python=3.12 pip
 # Install the exact environment used for all runs. scripts/requirements-pace.txt is the original top-level list.
 "$ENV_DIR/bin/python" -m pip install -r scripts/pace_env_freeze.txt

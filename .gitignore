@@ -2,6 +2,10 @@ __pycache__/
 *.pyc
 .env
 cache/
+.conda-env/
+.conda-pkgs/
+.pip-cache/
+hf_home/
 logs/
 *.log
 .ipynb_checkpoints/
