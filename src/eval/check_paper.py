@@ -35,7 +35,7 @@ LONG_OK = {"reproducibility", "acknowledgements", "acknowledgments", "conversati
 ABBREVIATIONS = ["e.g.", "i.e.", "et al.", "vs.", "Fig.", "Figs.", "Eq.", "cf.", "approx."]
 # Commands whose arguments are not prose: number of optional [..] groups is free, value = brace groups to drop.
 DROP = {"label": 1, "ref": 1, "eqref": 1, "cite": 1, "citep": 1, "citet": 1, "citealp": 1, "citeauthor": 1,
-        "input": 1, "include": 1, "includegraphics": 1, "fittable": 1, "url": 1, "bibliography": 1,
+        "input": 1, "include": 1, "includegraphics": 1, "fittable": 1, "fitmax": 1, "url": 1, "bibliography": 1,
         "bibliographystyle": 1, "vspace": 1, "hspace": 1, "todo": 1, "IfFileExists": 1, "parbox": 1,
         "resizebox": 2, "multicolumn": 2, "cmidrule": 1, "begin": 1, "end": 1, "textwidth": 0, "linewidth": 0,
         "columnwidth": 0, "label*": 1}
@@ -77,6 +77,9 @@ def strip_comments(tex: str) -> str:
 def visible_text(tex: str) -> tuple[str, int]:
     """Text a reader sees, same length as tex (removed parts become spaces), and the number of TODO placeholders."""
     tex = strip_comments(tex)
+    # A sentence may start with a macro, so keep a capitalized word in its place (same length, for line numbers).
+    tex = re.sub(r"\\ours(?![A-Za-z])", "LADL ", tex)
+    tex = re.sub(r"\\citet\{[^}]*\}", lambda m: "Ref" + " " * (len(m.group()) - 3), tex)
     chars = list(tex)
     # keep only the title and the document body
     body = tex.find("\\begin{document}")
@@ -173,7 +176,7 @@ def floats(tex: str) -> list[dict]:
 def included_tables(tex: str, root: Path) -> list[Path]:
     body = strip_comments(tex)
     body = body[max(0, body.find("\\begin{document}")):]
-    names = re.findall(r"\\fittable\{([^}]*)\}", body) + re.findall(r"\\input\{tables/([^}]*)\}", body)
+    names = re.findall(r"\\(?:fittable|fitmax)\{([^}]*)\}", body) + re.findall(r"\\input\{tables/([^}]*)\}", body)
     return [root / "tables" / (n if n.endswith(".tex") else f"{n}.tex") for n in names]
 
 

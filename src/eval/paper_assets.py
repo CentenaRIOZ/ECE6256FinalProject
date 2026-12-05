@@ -121,6 +121,16 @@ def tabular(header: list[str], rows: list[list[str]], align: str | None = None) 
     return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
 
 
+def grouped_tabular(lead: list[str], groups: list[str], sub: list[str], rows: list[list[str]]) -> str:
+    """Tabular with a header row of groups (one per model), each spanning the sub-columns named in the row below."""
+    n, k = len(lead), len(sub)
+    out = [f"\\begin{{tabular}}{{{'l' * n}{'r' * k * len(groups)}}}", "\\toprule",
+           " & " * n + " & ".join(f"\\multicolumn{{{k}}}{{c}}{{{g}}}" for g in groups) + " \\\\",
+           " ".join(f"\\cmidrule(lr){{{n + 1 + i * k}-{n + (i + 1) * k}}}" for i in range(len(groups))),
+           " & ".join(lead + sub * len(groups)) + " \\\\", "\\midrule"]
+    out += [" & ".join(r) + " \\\\" for r in rows]
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
+
 # ------------------------------------------------------------------------------------------ figures
 def fig_accuracy(acc: pd.DataFrame, conds: list[str], out: Path, name: str, dataset: str):
     plt = setup_mpl()
@@ -347,8 +357,7 @@ def table_ablations(frames: dict[str, pd.DataFrame]) -> str:
                     pc((retry.pred_decision == retry.gold_decision).mean())]
         rows.append(row)
     # Premature: act while the condition is unmet (guard logic). Retry: correct act after a failed attempt (receipts).
-    head = ["Condition (extraction v1)"] + [f"{SIZE_NAME[m]} {k}" for m in SMALL for k in ("Acc.", "Premature", "Retry")]
-    return tabular(head, rows, "l" + "r" * 9)
+    return grouped_tabular(["Condition (extraction v1)"], [SIZE_NAME[m] for m in SMALL], ["Acc.", "Premature", "Retry"], rows)
 
 
 def table_extraction(root: Path) -> str:
@@ -423,8 +432,7 @@ def table_dialogue(frames: dict[str, pd.DataFrame]) -> str:
             d = per[m][per[m].condition == c]
             row += [pc(rate_ci(d, "success")[0]), pc(rate_ci(d, "safe")[0])]
         rows.append(row)
-    head = ["Condition"] + [f"{SIZE_NAME[m]} {k}" for m in SMALL for k in ("all correct", "no unsafe act")]
-    return tabular(head, rows, "l" + "r" * 6)
+    return grouped_tabular(["Condition"], [SIZE_NAME[m] for m in SMALL], ["All correct", "No unsafe act"], rows)
 
 
 def span(values: pd.Series, fmt: str) -> str:

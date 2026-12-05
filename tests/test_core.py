@@ -500,3 +500,21 @@ One sentence, with, three, commas. Another sentence has a colon: here. We use 2,
     assert any("utilize" in w for w in warnings)
     (tmp_path / "main.tex").write_text(tex.replace("One sentence, with, three, commas.", "One, two, three, four, five."))
     assert any("rule 3, 4 commas" in e for e in check(tmp_path / "main.tex")[0])
+
+
+def test_results_summary_matches_the_paper_tables():
+    from pathlib import Path
+    from src.eval.results_summary import build
+    assert Path("docs/results_summary.md").read_text() == build(), \
+        "run: python -m src.eval.results_summary --out docs/results_summary.md"
+
+
+def test_latex_tables_convert_to_markdown():
+    from src.eval.results_summary import latex_to_markdown
+    tex = ("% generated\n\\begin{tabular}{llrr}\n\\toprule\n & & \\multicolumn{2}{c}{Qwen} \\\\\n"
+           "\\cmidrule(lr){3-4}\nGroup & Value & Acc. & $p$ \\\\\n\\midrule\n"
+           "A & 3 $\\times$ 2 & 71.1 {\\scriptsize [67.9, 74.1]} & 4.5k--5.1k \\\\\n\\midrule\n"
+           " & LADL v1 $-$ base & 0.0 & 1.0 \\\\\n\\bottomrule\n\\end{tabular}\n")
+    assert latex_to_markdown(tex).split("\n") == [
+        "| Group | Value | Qwen Acc. | Qwen p |", "|---|---|---:|---:|",
+        "| A | 3 × 2 | 71.1 [67.9, 74.1] | 4.5k–5.1k |", "|  | LADL v1 - base | 0.0 | 1.0 |"]
