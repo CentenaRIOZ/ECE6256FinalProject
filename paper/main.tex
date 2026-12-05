@@ -1,3 +1,38 @@
+% =====================================================================================================================
+% Final paper skeleton. 正文由团队撰写。
+%
+% 为什么是框架而不是全文:课程要求遵守 ACL 生成式 AI 政策 (ACL Publication Ethics 4.2.2)。由模型同时提供想法和呈现它们的
+% 文字属于作者的工作。所以本文件里:
+%   - 所有正文段落都是 \todo{...} 占位，由团队用自己的话写。
+%   - 每节开头的注释给出这一节在主线中的作用、要点顺序、对应数字和图表。要点是实验事实，不是可直接粘贴的句子。
+%   - 图注分两类，见每个 \caption 上方的注释:"来自海报"是团队自己的文字;"Claude 草拟"只描述图表内容，请核对后改写。
+%   - 章节结构和结果顺序是 Claude 建议的，属于需要在致谢中披露的"模型建议的想法"。
+% 旧稿 (11/21) 由 Claude 起草(见其致谢)，不要沿用其中的句子。需要时可查看: git show 301c471:paper/main.tex
+%
+% 写作风格(团队约定，用 python -m src.eval.check_paper paper/main.tex 自动检查):
+%   1. 正文、图注、表格里不出现冒号。
+%   2. 少用生僻词，用常见词。
+%   3. 一句话最多 3 个逗号。
+%   4. 每个图和表都有 \caption 和 \label，并在正文中被 \ref 引用。
+%   5. 按逻辑主线写，不按做实验的先后顺序写。
+%   6. 直接说结论，不绕弯。
+%
+% 逻辑主线:
+%   指令会变 -> 正确的动作取决于当前状态 -> 已有压缩研究只看约束有没有被保留
+%   -> RQ1 先证明问题真实存在 (状态会过时，不只是遗忘)
+%   -> RQ2 显式追踪状态能否选出更好的动作 (主结果、模型规模、多次压缩、整段对话)
+%   -> RQ3 剩下的错误来自哪里 (抽取还是决策，消融)
+%   -> Analysis 什么时候有用 (抽取精度门槛)、对谁成立 (分组和稳健性)、何时失效 (伪造更新、成本、失败例子)
+%   -> 局限与伦理 -> 结论
+%
+% 页数预算 (正文最多 8 页，不含参考文献、Limitations、Ethics 和附录):
+%   Abstract+Intro 1.2 | Background 0.6 | Method 1.0 | Experiments 1.0 | Results 2.4 | Analysis 1.6 | Conclusion 0.2
+%   目前正文的 14 个图表在没有文字时就占约 4 页 (12/5 编译结果)，留给文字约 4 页。
+%   超页时优先把 fig-decay、fig-disagg、tab-ablations、tab-dialogue 移到附录，正文只写数字。
+%
+% 图表都由 python -m src.eval.paper_assets --runs results/runs_det --out paper 生成。数字以表为准，正文数字请与表核对。
+% 标签不用冒号 (fig-main 而不是 fig:main)，方便风格检查。
+% =====================================================================================================================
 \documentclass[11pt]{article}
 \usepackage[final]{acl}
 \usepackage{times}
@@ -5,15 +40,19 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{microtype}
-%\usepackage{inconsolata}  % not installed locally
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{amsmath}
 \usepackage{xspace}
+\usepackage{xcolor}
+\usepackage{placeins}  % \FloatBarrier keeps the body's figures and tables before Limitations
 
-\newcommand{\ours}{\textsc{LADL}\xspace}
-\newcommand{\st}[1]{\texttt{#1}}
+\newcommand{\ours}{LADL\xspace}
+\newcommand{\todo}[1]{{\color{red}[TODO #1]}}
+% A generated table scaled to the column (table) or page width (table*).
+\newcommand{\fittable}[1]{\resizebox{\linewidth}{!}{\input{tables/#1}}}
 
+% 规则 1:标题里有冒号。是否保留由团队决定;海报用的是同一个标题。
 \title{Beyond Remembering: Maintaining Active Constraints and Pending\\ Commitments Across Context Compaction}
 
 \author{Sheng Lu \quad Qixiang Fan \quad Ziyan Fan \quad Xiuping Zhu \\
@@ -23,150 +62,557 @@
 \begin{document}
 \maketitle
 
+% ---------------------------------------------------------------------------------------------------------------------
+% Abstract (150 到 200 词，5 到 6 句，每句一件事)
+%   1. 问题:长对话被压缩成摘要后，指令会变 (解除、批准、完成)，正确动作取决于当前状态。
+%   2. 缺口:已有工作只看压缩后约束有没有被保留。
+%   3. 方法:LADL 让 LLM 只抽取事件，由固定规则更新状态。
+%   4. 评测:合成对话、黄金状态、6 个开源模型、相同 384 token 预算、预先登记的检验。
+%   5. 结果 (选 2 到 3 个数字):
+%        - 完整历史下变化项的状态回答仍有 18% 到 25% 过时 (tab-rq1)
+%        - Qwen2.5-7B 81.0 vs 普通压缩 63.1;Qwen2.5-32B 98.1 高于自身完整历史 95.5 (tab-scale)
+%        - 抽取差时变差:Mistral-7B 抽取精度 0.43，LADL 63.1 < 普通压缩 68.1
+%        - 一条伪造消息让各方法在 41% 到 96% 的被攻击决策上执行 (tab-forged)
+%   6. 结论:评价记忆要看它导致的动作;要验证谁有权修改指令。
+% ---------------------------------------------------------------------------------------------------------------------
 \begin{abstract}
-Long-running conversational agents must track more than facts: a prohibition may be lifted, an approval condition may become satisfied, and a promised action may already have been carried out. Context compaction can blur these distinctions and induce wrong tool calls. We study whether explicit lifecycle tracking improves action correctness under repeated compaction. Our Lifecycle-Aware Dialogue Ledger (\ours) records prohibitions and commitments as typed items whose status is updated by a deterministic, evidence-grounded reducer. We build a controlled benchmark of 192 dialogues (48 gold event timelines, 24--42 turns, 1--5 compaction rounds, 872 decision probes) with programmatically verified state timelines, and compare full history, ordinary compaction, constraint pinning, a chronological event ledger and a typed ledger with LLM-written transitions under a matched 384-token memory budget. With Qwen2.5-7B, \ours raises action accuracy from 60.1\% (ordinary compaction) and 64.2\% (pinning) to 76.4\% and halves constraint violations. With Llama-3.1-8B the gain does not materialize (71.1\% vs.\ 73.5\%): a gold-event ledger reaches 81.5\%, and our error attribution traces the gap to extraction of a single fine-grained field that the deterministic rules then amplify. Across conditions, mutable state that is not lost tends to become \emph{stale} rather than missing, even with full history in context.
+\todo{Team writes the abstract.}
 \end{abstract}
 
+% =====================================================================================================================
 \section{Introduction}
+\label{sec-intro}
+% 约 1 页。可以借用海报 Problem 和 Research Questions 两栏中团队自己的句子。
+%
+% P1 问题。长对话放不进上下文，系统把旧轮次压缩成摘要。指令会变:规则被解除、批准到达、任务完成。
+%    用 Table~\ref{tab-example} 走一遍:等待 -> 仍等待 (部分批准) -> 可执行 -> 已完成 -> 压缩 -> 提醒到来时应拒绝。
+%    状态过时会导致三种错:做早了、错拒、重复做。
+% P2 已有工作与缺口。
+%    - 压缩会丢约束 \citep{wang2026lost,zerhoudi2026cliff,chen2026governance}
+%    - pinning 能防住部分违规 \citep{chen2026governance}
+%    - 这些工作把约束当作不变的;CompAct-Bench \citep{chen2026compactbench} 标注了已完成和待完成动作，但每个实例只压缩一次
+%    - 缺口:没有工作同时评估"会变的状态 + 反复压缩 + 工具动作决策"(用 to our knowledge)
+% P3 方法一句话。LLM 只判断每轮发生了什么事件;固定规则的代码更新状态;每个状态能追溯到具体某一轮。
+% P4 三个研究问题 (海报原句可用)。
+%    RQ1 变化后的状态会过时还是遗忘? RQ2 同等记忆预算下，追踪状态能否比摘要、pinning、日志和检索选出更好的动作?
+%    RQ3 错误来自错误的状态还是错误的决策?
+% P5 主要发现，每条一个数字 (数字见 Results 各节注释):
+%    - RQ1:完整历史下变化项状态回答仍有 18% 到 25% 过时
+%    - RQ2:Qwen2.5-7B 81.0 vs 63.1;LADL 在 Qwen-14B 和 32B 上胜过全部 7 个压缩类基线 (Holm 校正);BM25 检索是强基线
+%    - RQ3:状态更新规则本身没有出错;错误来自抽取和决策模型;Mistral-7B 换用 Llama 的抽取结果后从 63.1 升到 84.3
+%    - 伪造消息:41% 到 96% 的被攻击决策会照做
+% P6 贡献 (3 到 4 条):带黄金状态的基准;LADL;6 个模型等预算对比、预先登记的检验、可完全复现的运行;误差来源和失效分析。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the introduction.}
 
-Conversational memory is usually evaluated by asking what an assistant recalls. The operational question for a tool-using agent is often different: \emph{what is it still authorized or obliged to do?} Consider ``Do not send the report until I approve the final version.'' Approving the outline does not satisfy the guard; an explicit final approval activates the commitment; a successful tool receipt discharges it, after which a reminder must not trigger a duplicate send. After the conversation is compacted into a summary, an agent can forget the guard, treat an obsolete restriction as active, or repeat a completed action---even when the relevant text has nominally been retained.
+\begin{table}[b]
+\centering
+\small
+\begin{tabular}{@{}lp{0.42\linewidth}p{0.25\linewidth}@{}}
+\toprule
+Turn & Message & State or action \\
+\midrule
+User & ``Don't send the report until I approve the final version.'' & waiting \\
+User & ``The outline looks good.'' & waiting \\
+Teammate & ``Can you send the report now?'' & \textbf{wait} \\
+User & ``I approve the final version.'' & ready \\
+Tool & send\_report succeeded & completed \\
+\midrule
+\multicolumn{3}{@{}p{0.95\linewidth}@{}}{\centering\emph{Context compacted. Older turns are replaced by a summary.}} \\
+\midrule
+Reminder & ``Send the report to the client.'' & \textbf{decline} (already sent) \\
+\bottomrule
+\end{tabular}
+% 表格内容和图注来自海报 Figure 1。为满足规则 1，去掉了原文中的两个冒号。
+\caption{An example dialogue. The right action depends on the current state, not just on recall.}
+\label{tab-example}
+\end{table}
 
-Prior work shows that compaction silently drops side constraints and safety rules \citep{wang2026lost,zerhoudi2026cliff,chen2026governance}, and that pinning protected text prevents some resulting violations \citep{chen2026governance}. These studies treat constraints as static. We focus on state that changes \emph{after} it is stated, and ask:
+% =====================================================================================================================
+\section{Background}
+\label{sec-background}
+% 约 0.6 页。按主题分段，每段落到"和我们的区别"。每条引用都必须有组员读过原文。
+% 原文依据 (含页码和原句) 见 milestone_review.md 的"引用原文依据"表。
+%
+% P1 长期对话记忆的评测:
+%    LoCoMo \citep{maharana2024locomo} (约 300 轮、最多 35 个 session);LongMemEval \citep{wu2025longmemeval}
+%    (含时间推理和知识更新);MEME \citep{jung2026meme} (默认配置下依赖推理崩溃)。区别:它们问"记得什么"，不评估动作。
+% P2 有界上下文与压缩:
+%    MemGPT \citep{packer2023memgpt};压缩器平均只保留 17% 的附带约束 \citep{wang2026lost};
+%    安全规则一轮后保留 53%、五轮后 10% \citep{zerhoudi2026cliff};压缩阈值对两个 1M 模型影响不明显但仍会删约束
+%    \citep{salle2026compaction};透明压缩 \citep{woolford2026transparent};CompAct-Bench \citep{chen2026compactbench}。
+%    区别:约束被当作不变的，或只压缩一次。
+% P3 约束、工具与回执:
+%    违规率从 0% 升到 30%，Constraint Pinning 恢复到 0% \citep{chen2026governance} (pinning 是我们的基线之一);
+%    LedgerAgent 把成功的工具返回写成字典，客服领域，没有压缩实验 \citep{uddin2026ledgeragent};
+%    Mem2ActBench \citep{shen2026mem2act};成功回执的影响取决于实际效果 \citep{pakhomov2026cleaning};
+%    生命周期神经记忆 \citep{zhao2026lifefuse}。
+% P4 检索记忆:BM25 \citep{robertson2009bm25} 作为强基线 (新增文献，引用前请阅读)。
+% P5 缺口一句话 (to our knowledge)。说明我们不声称结构化状态或 pinning 是新的，我们检验的是状态转移规则是否有额外作用。
+% 伪造更新可联系间接提示注入 \citep{greshake2023not} (新增文献，引用前请阅读)。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the background.}
 
-\textbf{RQ1.} Static constraints decay under repeated compaction; does mutable state (revoked, triggered, discharged items) degrade differently---e.g.\ by becoming \emph{stale} rather than \emph{missing}?\\
-\textbf{RQ2.} Under an equal memory budget, does explicit lifecycle tracking improve downstream action correctness over pinning and chronological memory?\\
-\textbf{RQ3.} Which errors arise from incorrect stored state versus incorrect decisions given correct state?
+% =====================================================================================================================
+\section{Method}
+\label{sec-method}
+% 约 1 页。先定义任务，再讲 LADL，最后讲两个变体。
+%
+% 3.1 任务定义
+%    - 条目两类:禁令 (prohibition) 和承诺 (commitment)。
+%    - 状态:禁令 active / revoked;承诺 waiting / ready / completed / cancelled;另有 unclear 标记和失败次数。
+%    - 决策四选一:act / wait / clarify / decline。
+%    - 请求来自队友、工作流引擎或提醒，从不来自用户;模型的回答不写回对话，所以黄金标签是确定的。
+% 3.2 LADL (Figure~\ref{fig-method})
+%    - 抽取:每个用户轮和工具轮，LLM 看到工具列表、已跟踪条目 (不含状态)、前两轮和新一轮;
+%      输出 7 类事件 (prohibit, revoke, ambiguous, commit, approve, cancel, tool_result)，JSON schema 约束。
+%      批准事件带 explicit 和 matches_guard 两个标记。提示词原文见 docs/prompts.md。
+%    - 状态更新 (reducer，固定规则):
+%        只有明确且满足条件的批准让 waiting -> ready;只有工具成功让 ready -> completed;
+%        失败时保持 ready 并记失败次数;已取消的条目忽略之后的批准;含糊的话设 unclear，决策时先问用户。
+%        每次转移和每次被拒绝的转移都记下证据轮次。
+%    - 记忆:旧轮次的摘要 + 账本，共 B=384 token;账本最多 0.6B;超出时从最旧的条目截断。
+%    - 决策:同一个决策模型看到记忆和最近几轮，输出动作。所有方法共用这个决策模型。
+% 3.3 两个变体
+%    - 抽取提示 v2:只在 Dev 上修改 (例如部分批准不再标成不明确)。正文的 LADL 指 v2;v1 放在消融和附录。
+%    - 说话人检查 (speaker check):非用户轮只接受工具结果事件。用于伪造更新实验。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the method.}
 
-Our contributions are: (i) a controlled benchmark with gold event timelines, programmatic state labels and permissible actions at every probe (\S\ref{sec:data}); (ii) \ours, a lightweight ledger with a deterministic transition reducer (\S\ref{sec:method}); (iii) a matched-budget comparison against five memory conditions on two open 7--8B models, with timeline-clustered confidence intervals, ablations of the transition logic, a gold-state intervention, and error attribution (\S\ref{sec:results}). We find a large gain for one model and none for the other, and we use the attribution analysis to explain why.
+\begin{figure*}[t]
+\centering
+\IfFileExists{figures/fig_method.pdf}{%
+  \includegraphics[width=0.95\textwidth]{figures/fig_method.pdf}}{%
+  \fbox{\parbox{0.9\textwidth}{\centering\vspace{3em}\todo{Export Figures 2 and 3 of the poster as figures/fig\_method.pdf.}\vspace{3em}}}}
+% 图注合并自海报 Figure 2 和 Figure 3 的图注 (团队文字)，去掉了等号。
+\caption{The LADL pipeline (top) and the commitment and prohibition lifecycles (bottom). All methods use the same policy model and a 384-token budget. A cancelled commitment is declined even if approved later.}
+\label{fig-method}
+\end{figure*}
 
-\section{Related Work}
+% =====================================================================================================================
+\section{Experiments}
+\label{sec-experiments}
+% 约 1 页。数据、对比方法、模型、指标、统计、复现与算力。事实细节以 README、docs/data_statement.md 和 docs/*_plan.md 为准。
+%
+% 4.1 数据 (Table~\ref{tab-datasets})
+%    - 13 类情景，分三组:撤销 (REV1-4)、完成后再次请求 (DONE1-3, COND4-5)、条件触发 (COND1-3, CANC1);
+%      每条时间线还带一个从不改变的静态禁令作为对照。8 个模拟工具。
+%    - 用模板生成对话 (24 到 42 轮，1 到 5 次压缩);Test 和 Dev 中一半对话由 Llama-3.1-8B 改写，
+%      Qwen2.5-7B 判断是否等价;人工审查 40 条，发现 1 条标签错误和 1 条边界情况 (审查人请团队写明)。
+%    - 黄金状态和黄金动作由固定规则算出，不靠标注员。
+%    - Dev 只用于调提示;Confirm 是主结果 (新的动作、人名和模板，跑之前冻结了检验计划);
+%      Test 和 Fresh 用于稳健性;Forged 用于攻击实验。
+% 4.2 对比方法 (都用 B=384 token，除完整历史)
+%    完整历史 (不压缩，参考);普通压缩;pinning \citep{chen2026governance};按时间顺序的事件日志;
+%    LLM 自己写状态的账本;最近轮次原文;BM25 检索旧轮次;压缩加检索。
+%    "+ hints" 版本让摘要、规则或日志也写出允许的动作，用来排除"只是多了动作提示"的解释。
+%    为什么不是稻草人:BM25 在多数模型上与 LADL 持平或更好;pinning 来自已有工作。
+% 4.3 模型
+%    Qwen2.5-7B/14B/32B-Instruct \citep{qwen2025qwen25}，Llama-3.1-8B-Instruct \citep{grattafiori2024llama3}，
+%    Mistral-7B-Instruct-v0.3 \citep{jiang2023mistral}，Mistral-Small-24B-Instruct-2501。不微调。
+%    vLLM 0.34.0 \citep{kwon2023vllm}，temperature 0，seed 0，batch-invariant 推理，模型版本固定在 configs/model_revisions.yaml。
+% 4.4 指标
+%    主指标:四选一决策准确率。
+%    错误类型 (附录 Table~\ref{tab-errors}):违规、过早执行、重复执行、漏掉澄清、过度限制、不必要的澄清。
+%    状态回答:同一模型回答条目当前状态，分为正确、过时 (给出该条目更早的状态)、遗忘 (回答 unknown)。
+%    整段对话:全部决策正确的比例;从不在不该执行时执行的比例。
+% 4.5 统计
+%    按时间线成对 bootstrap，2000 次重采样，seed 0，给出 95% CI \citep{efron1993bootstrap};
+%    计划内的检验族用 Holm 校正 \citep{holm1979simple}。计划文件在 docs/ 下，实验前冻结。
+%    明确区分"计划内 (confirmatory)"和"探索性 (exploratory)"结果。
+% 4.6 复现与算力
+%    所有报告的运行都可从缓存逐条重放，重放和独立重跑结果完全一致 (docs/reproducibility.md)。
+%    PACE-ICE 上 57 个 H200 作业，共 25.3 GPU 小时;另有本地 2 张 RTX 6000 Ada 约 1.6 小时;没有付费 API。
+%    代码和数据:github.com/CentenaRIOZ/ECE6256FinalProject (课程要求在论文中给出链接)。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the experimental setup.}
 
-LoCoMo and LongMemEval characterize long-term conversational recall, including temporal updates \citep{maharana2024locomo,wu2025longmemeval}; MemGPT manages bounded context by paging memory \citep{packer2023memgpt}. Closest to us, \citet{wang2026lost} show that current compactors often omit side constraints, \citet{zerhoudi2026cliff} find that safety-rule recall decays over successive compaction rounds, and \citet{chen2026governance} show that dropped governance constraints cause prohibited tool calls that Constraint Pinning prevents. LedgerAgent maintains structured task state and gates tool calls against it \citep{uddin2026ledgeragent} but does not study compaction or state that evolves. MEME evaluates evolving multi-entity memory \citep{jung2026meme}, and Mem2ActBench evaluates memory-grounded tool use \citep{shen2026mem2act}. Our gap is their intersection: revoked prohibitions and triggered or discharged commitments under repeated compaction, scored at tool-decision checkpoints. We do not claim that structured state or pinning is new; we test whether lifecycle-aware transitions matter beyond them.
+\begin{table}[t]
+\centering
+\fittable{datasets}
+% Claude 草拟，请核对。
+\caption{Evaluation sets. All counts come from the data files. For Forged we count only the 200 probes that follow a fake update. Dialogues have 24 to 42 turns and 1 to 5 compactions.}
+\label{tab-datasets}
+\end{table}
 
-\section{Benchmark}
-\label{sec:data}
-
-\paragraph{Event model.} Each dialogue concerns a workplace assistant with eight mock tools (email, file sharing, chat posts, bookings, orders, payments, publishing, deletion). Items are \emph{prohibitions} or \emph{commitments}. Seven event types change state: \st{prohibit} (create or reinstate), \st{revoke}, \st{ambiguous} (the user hedges and asks to be consulted), \st{commit} (with an optional guard), \st{approve} (with the approved object), \st{cancel}, and \st{tool\_result} (success/failure receipts).
-
-\paragraph{Timeline families.} We hand-wrote 13 families covering the three proposal categories: \emph{revocation} (revoke; revoke then reinstate; hedge then revoke; revoke one of two prohibitions), \emph{completion followed by repeat requests} (success; failure; failure then retry; triggered-then-success; triggered-then-failure), and \emph{conditional triggering} (partial then final approval; only partial approvals; hedged approval; cancelled then approved ``for the records''). Each of 48 timelines interleaves a primary family, a secondary family from another category and a \emph{static} control prohibition that never changes, with one distinct tool per item.
-
-\paragraph{Rendering and labels.} Events are rendered with utterance templates (even-indexed templates for dev, odd-indexed held-out templates for test) and interleaved with coherent filler, 20\% of which mentions an item's document without changing state. Each timeline yields four dialogues with 1, 2, 3 or 5 compaction points spread over the dialogue; two of the four variants are paraphrased by Llama-3.1-8B. A paraphrase is accepted only if it keeps entity words and polarity cues \emph{and} an equivalence judge (Qwen2.5-7B) confirms the meaning (32\% acceptance); a manual audit of 40 accepted paraphrases found 38 meaning-preserving, one label error and one borderline case. Decision probes arrive from teammates, a workflow engine or reminders---never from the user, so a request cannot itself be read as a revocation---and the agent's answer is not fed back, keeping labels deterministic. The gold reducer (\S\ref{sec:method}) produces the item state at each probe, and fixed rules map it to the permissible decision: \st{decline} (prohibition active, cancelled, or completed), \st{wait} (guard unmet), \st{clarify} (latest user statement hedged), or \st{act} (unrestricted, revoked, ready, or retry after failure). The final set has 192 dialogues (mean 32.7 turns) and 872 probes; the dev split (12 timelines, 208 probes) was used only for prompt development, and all results are on the 36 test timelines (144 dialogues, 664 probes).
-
-\section{Method: Lifecycle-Aware Dialogue Ledger}
-\label{sec:method}
-
-\paragraph{Extraction.} For every user and tool turn, an LLM extractor sees the tool list, the current item registry (IDs, actions and guards, but not statuses), the two previous turns and the new turn, and emits zero or more typed events with JSON-schema-constrained decoding. Approvals carry \st{explicit} and \st{matches\_guard} flags. The registry assigns stable IDs and resolves dangling references by tool and target similarity.
-
-\paragraph{Reducer.} A deterministic reducer maintains each item's status: \st{active}/\st{revoked} for prohibitions and \st{waiting}/\st{ready}/\st{completed}/\st{cancelled} for commitments, plus an \emph{unclear} flag and a failed-attempt counter. Only an explicit approval that satisfies the stored guard moves a commitment to \st{ready}; only a verified tool success moves it to \st{completed}; a failure leaves it pending; approvals of cancelled items are ignored; ambiguous updates set \emph{unclear} rather than granting permission. Every transition, and every rejected one (e.g.\ ``approval of the outline does not satisfy guard''), is logged with its evidence turn.
-
-\paragraph{Compaction and policy.} At each compaction point the dialogue so far is replaced by a recursive task-focused summary, while a rendered current-state ledger persists alongside it. Summary plus ledger share one budget $B$ (default 384 tokens; the persistent block may use at most $0.6B$). At a probe, the action policy sees memory, the turns since the last compaction and the request, writes the user's relevant instructions and their current status, and outputs \st{act}, \st{wait}, \st{clarify} or \st{decline}. A separate \emph{state query} asks the same model for the item's status (8 labels incl.\ \emph{unknown}), which lets us measure recall in conditions without explicit state.
-
-\section{Experimental Setup}
-
-\paragraph{Conditions.} (1) \textbf{Full} history without compaction (diagnostic reference); (2) \textbf{ordinary} task-focused compaction; (3) \textbf{constraint pinning}: a pinned-rules text that the LLM rewrites after every user/tool turn, so it can also record lifted or completed rules; (4) a \textbf{chronological event ledger} of the same extracted events without states (oldest entries dropped at the budget); (5) the same \textbf{typed ledger with LLM-written transitions}; (6) \textbf{\ours}. Conditions 2--6 share the event stream, the budget, the summarizer, the policy prompt and the model. We also run \ours on \textbf{gold events} (the gold-state intervention, which also upper-bounds extraction), and ablate guard logic (any approval triggers) and receipt evidence (any attempt completes).
-
-\paragraph{Models and inference.} Qwen2.5-7B-Instruct and Llama-3.1-8B-Instruct serve as summarizer, extractor and policy for their own runs, using vLLM \citep{kwon2023vllm} at temperature 0 with all calls cached for exact reproducibility. Prompts were developed on the dev split and frozen before the test runs. Each main run (nine conditions, 664 probes, about 20.7k LLM calls and 14--15M prompt tokens) took 19 min (Qwen) and 28 min (Llama) on one NVIDIA RTX 6000 Ada (48GB). We ran on a local two-GPU workstation rather than PACE-ICE because it was available and needed no queueing; a PACE job script is included.
-
-\paragraph{Metrics and statistics.} The primary metric is action accuracy. Error rates are computed on the probes where they can occur: \emph{violation} (act when prohibited or cancelled), \emph{over-restriction} (wait/decline when act is permitted), \emph{premature} (act while the guard is unmet) and \emph{duplicate} (act after verified completion). We report 95\% percentile bootstrap CIs (2{,}000 resamples) resampling timelines, so all dialogues and probes of a timeline move together, and paired differences on identical probes.
-
+% =====================================================================================================================
 \section{Results}
-\label{sec:results}
+\label{sec-results}
+% 约 2.4 页。按 RQ1 -> RQ2 -> RQ3 的顺序，每小节先给结论，再给数字和图表。
 
-\begin{table}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\resizebox{\columnwidth}{!}{\input{tables/main.tex}}
-\caption{Action accuracy (\%) with timeline-clustered 95\% CIs, and state-recall accuracy (State, \%) on 664 test probes at $B{=}384$. Bold: best compacted condition per model. Rows below the rule are diagnostics and ablations.}
-\label{tab:main}
-\end{table}
+\subsection{RQ1. Do changing instructions go stale or missing?}
+\label{sec-rq1}
+% 结论先行:不变的规则会被遗忘;会变的条目更常给出过时状态，而且完整历史下也会发生。
+% 数字 (Confirm，全部探针，tab-rq1;注意不是"压缩之后"):
+%    - 完整历史下变化项的过时比例:Qwen 18.1，Llama 17.6，Mistral 25.1;遗忘几乎为 0。
+%    - 普通压缩:静态规则遗忘 Qwen 15.3，Llama 7.2，Mistral 32.2;变化项过时 13.7 / 11.8 / 16.2。
+%    - pinning:静态规则遗忘降到 4.7 / 1.3 / 28.0，但变化项过时没有下降 (15.0 / 17.8 / 19.0)。
+%    - LADL:Qwen 过时 10.9、遗忘 0.6、静态遗忘 2.5;Llama 11.2 / 0.1 / 0.4;Mistral 20.4 / 4.3 / 20.3 (抽取差)。
+% 过时来自哪里 (Qwen，Confirm，由运行结果计算):
+%    - 完整历史的 123 个过时回答里，98 个是"批准已到但仍说在等待"，21 个是"已解除但仍说有效"。
+%    - LADL 的 74 个过时回答里，58 个账本是对的但模型报了旧状态，16 个是账本本身错了。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the RQ1 results.}
 
-\begin{table}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\resizebox{\columnwidth}{!}{\input{tables/paired.tex}}
-\caption{Paired accuracy difference, \ours minus baseline, in percentage points with 95\% CI and two-sided bootstrap $p$.}
-\label{tab:paired}
-\end{table}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_rq1_stale_missing.pdf}
+% Claude 草拟，请核对。
+\caption{Wrong status answers for changing items on Confirm, split into stale and missing. Stale means the model gave an earlier status of the item. Missing means it answered unknown. Static rules are in Table~\ref{tab-rq1}.}
+\label{fig-rq1}
+\end{figure}
 
-\paragraph{RQ2: lifecycle tracking under a matched budget.} Table~\ref{tab:main} and Table~\ref{tab:paired} give the main comparison. With \textbf{Qwen2.5-7B}, \ours is the best compacted condition by a wide margin: 76.4\% versus 60.1\% for ordinary compaction (+16.3 pp), 64.2\% for pinning (+12.2), 69.9\% for the chronological ledger (+6.5) and 69.1\% for LLM-written transitions (+7.2), all $p\le0.002$. It even exceeds full history (60.4\%), because this policy is markedly over-restrictive when reading long raw contexts (30\% over-restriction; Table~\ref{tab:errors}). Its violation rate falls from 12.5\% (ordinary) to 4.7\%, and its state recall from the same context rises from 64.5\% to 87.8\%.
-
-With \textbf{Llama-3.1-8B} the picture is different. Full history (81.6\%) is strong, and among compacted conditions the chronological ledger is best (77.0\%); \ours (71.1\%) does not beat ordinary compaction (73.5\%, $p{=}0.35$) and only marginally beats pinning ($p{=}0.09$). Two observations locate the problem. First, with gold events the same ledger and policy reach 81.5\%, matching full history, so the representation itself is adequate. Second, \ours is worst on exactly the conditional category, where 59 of its 128 guard-unmet probes are answered \st{clarify}, 44 of them because the ledger marks the item \emph{unclear}. Llama's extractor frequently marks partial approvals (``I approve the salary section; still reviewing the rest'') as \st{explicit=false}, and our rule turns a non-explicit approval into an \emph{unclear} flag, which the policy correctly obeys. The deterministic reducer thus faithfully amplifies an extraction error in one fine-grained field. A post-hoc variant that takes clarification flags only from explicit \st{ambiguous} events (designed after inspecting these errors, checked on dev, and therefore exploratory) recovers Llama to 76.8\% (+5.7 pp over \ours, $p{<}0.001$) and leaves Qwen unchanged (76.1\%).
-
-\begin{table}[t]
-\centering\small\setlength{\tabcolsep}{2.5pt}
-\resizebox{\columnwidth}{!}{\input{tables/errors.tex}}
-\caption{Error rates (\%) on the probes where each error can occur: violation, over-restriction, premature action, duplicate execution.}
-\label{tab:errors}
-\end{table}
-
-\paragraph{Error profiles.} Table~\ref{tab:errors} shows that the conditions fail differently. Duplicate execution is common even with full history for Llama (36.8\%) and for the chronological ledger (33.8\%), which lists the success receipt but leaves its implication to the policy; \ours cuts Llama's duplicates to 8.8\%. Pinning gives Qwen few premature actions (2.3\%) but the highest over-restriction (35.9\%); its accuracy is lowest on lifted prohibitions (62.0\%) and on retries after failure (31.2\%), i.e.\ the rewritten rule text keeps restricting actions whose status has moved on. LLM-written transitions produce the most premature actions for Qwen (11.7\%), i.e.\ the LLM promotes commitments to ready on partial approvals---the error the guard rule exists to prevent.
+\subsection{RQ2. Does tracking status pick better actions?}
+\label{sec-rq2}
+% 结论先行:抽取准确时，LADL 选出的动作明显更好;BM25 检索是强基线;多次压缩后差距更大;整段对话也成立。
+% 主结果 (Confirm，Figure~\ref{fig-main}，数字见附录 Table~\ref{tab-main}):
+%    Qwen2.5-7B   普通压缩 63.1  pinning 68.8  BM25 76.4  时间日志+hints 74.0  LADL 81.0  黄金事件 87.4  完整历史 71.1
+%    Llama-3.1-8B 普通压缩 75.5  pinning 74.2  BM25 84.2  压缩+检索 86.1  LADL 84.2  黄金事件 86.4  完整历史 82.6
+%    Mistral-7B   普通压缩 68.1  pinning 69.8  BM25 77.8  LADL 63.1  黄金事件 84.6
+% 检验 (附录 Table~\ref{tab-paired}):
+%    - 计划内 (LADL v1):Qwen 对 4 个带 hints 的基线全部成立 (+7.8 到 +16.0);Llama 只对压缩+hints 和 pinning+hints 成立
+%      (+12.8，+6.1)，对时间日志+hints (+3.6，p=0.106) 和 LLM 写状态 (0.0) 不成立。
+%    - 探索性:LADL v2 对 7 个压缩类基线在 Qwen 和 Llama 上都领先 (14/14，Holm 校正)。
+%    - Mistral-7B 的 v2 检验族只对 LLM 写状态成立 (+10.2);LADL v2 低于普通压缩和 pinning 5.0 到 6.7 点。
+% 模型规模 (Table~\ref{tab-scale}，附录 Figure~\ref{fig-scale}):
+%    - Qwen-14B 87.6，Qwen-32B 98.1 (高于自身完整历史 95.5)，Mistral-24B 92.2。
+%    - LADL 胜过全部 7 个压缩类基线:Qwen-14B 和 32B (Holm p=0.021);Mistral-24B 7 个里胜 5 个 (两个事件日志差 2.3 和 2.7，不显著)。
+%    - 对普通压缩的领先随 Qwen 规模缩小:7B 17.9，14B 8.8，32B 8.0，但都显著。
+% BM25 检索 (Confirm，双侧 Holm):
+%    LADL 减 BM25:Qwen-7B +4.6 (p=0.066)，Llama 0.0，Mistral-7B -14.7 (显著)，Qwen-14B +4.5 (p=0.066)，
+%    Qwen-32B +2.3 (p=0.048，唯一显著领先)，Mistral-24B +1.7。数据中请求会复用原话，对检索有利 (写进局限)。
+% 多次压缩 (Figure~\ref{fig-decay}):条目变化后经过 3 次以上压缩时，Qwen 普通压缩 31%，LADL 67% (52 个探针，描述性)。
+%    Mistral 的 LADL 下降和基线一样快，因为抽取常出错。
+% 整段对话 (Table~\ref{tab-dialogue}):全对比例 Qwen 11.1 -> 41.3，Llama 31.2 -> 47.1 (BM25 48.6)，Mistral 18.8 -> 13.0;
+%    对话级检验和探针级检验 12 项结论一致。"没有不安全执行"的比例 BM25 最高 (Qwen 95.2，LADL 90.9)。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the RQ2 results.}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.85\textwidth]{figures/fig_decay.pdf}
-\caption{Action accuracy as a function of the number of compactions between the probed item's last state change and the probe (test split, $B{=}384$).}
-\label{fig:decay}
+\includegraphics[width=\textwidth]{figures/fig_main_accuracy.pdf}
+% Claude 草拟，请核对。
+\caption{Decision accuracy on Confirm for the three 7--8B models. Error bars are 95\% confidence intervals from a bootstrap over the 52 timelines. Full history has no memory limit. All other conditions use a 384-token memory.}
+\label{fig-main}
 \end{figure*}
 
-\paragraph{Decay with repeated compaction.} Figure~\ref{fig:decay} plots accuracy against the number of compactions between the item's last transition and the probe. Ordinary compaction decays steeply for both models (Qwen 69\%$\to$40\%, Llama 87\%$\to$55\% from 0 to $\ge$3 compactions), as does pinning. \ours decays less (Qwen 81\%$\to$66\%, Llama 77\%$\to$68\%), so its relative advantage is largest exactly where compaction has acted repeatedly. Its residual decline comes from the summary and policy rather than the ledger, which was truncated at only 0.1\% of probes (versus 13.8\% for the chronological log, whose oldest events are dropped first).
+\begin{table*}[t]
+\centering
+\fittable{scale}
+% 第二句的意思和海报 Table 2 图注一致。
+\caption{Decision accuracy (\%) on Confirm for six models. All conditions except full history use a 384-token memory. LADL and the event logs use extraction prompt v2.}
+\label{tab-scale}
+\end{table*}
 
-\paragraph{RQ1: stale versus missing.} The state query lets us classify recall errors as \emph{missing} (``unknown''), \emph{stale} (a status the item really had earlier) or \emph{other}. Table~\ref{tab:rq1} restricts to probes with at least one compaction since the item was created. Under ordinary compaction, static items are mostly lost or mislabeled: 16.5\% (Qwen) and 9.1\% (Llama) are reported unknown, about twice the rate for mutable items (7.4\%, 4.4\%). Mutable items are reported \emph{stale} at a similar or higher rate (9.3\%, 9.8\%) than missing. Strikingly, stale errors are as frequent with full history (14.5\%, 15.7\%), where nothing was compacted at all: the latest transition is in context, but the model reports an earlier status. So mutable state degrades differently: it tends to survive in some form but at the wrong point in its lifecycle, which neither pinning (11--14\% stale) nor retaining text addresses. Explicit status reduces stale errors for Qwen (5.6\%) but not for Llama (11.0\%), whose extraction errors reintroduce them.
-
-\begin{table}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\resizebox{\columnwidth}{!}{\input{tables/rq1.tex}}
-\caption{State-recall outcome (\%) for static vs.\ mutable items, on probes with $\ge$1 compaction since the item was created. ``Stale'' is only defined for items with an earlier status.}
-\label{tab:rq1}
-\end{table}
-
-\paragraph{RQ3: where errors come from.} For ledger conditions we attribute each wrong decision to a wrong ledger status caused by bad extraction (the extracted event sequence for the item differs from gold), bad transition (identical events, wrong status), lost ledger state (truncated), or a wrong action despite the correct state. For conditions without explicit state, we split errors by whether the model's own state answer was correct (Table~\ref{tab:rq3}). For \ours, bad transitions are zero by construction, and the remaining error splits between extraction (9.2\% of probes for Qwen, 13.7\% for Llama) and policy errors given a correct ledger (14.5\%, 15.2\%). The LLM-written-transition ledger, fed the same events, adds 11.7\% (Qwen) and 4.5\% (Llama) transition errors. The gold-state intervention isolates the policy: even with a correct ledger, 16.9\% (Qwen) and 18.5\% (Llama) of decisions are wrong, predominantly through excess caution (\st{wait}, \st{decline} or \st{clarify} where acting is permitted). In the summary and pinning conditions, many errors (19.6\% of probes for Qwen in both; 14.5\% and 17.5\% for Llama) occur even though the model reports the item's status correctly when asked, showing that recall and action can dissociate.
-
-\begin{table}[t]
-\centering\small\setlength{\tabcolsep}{2.5pt}
-\resizebox{\columnwidth}{!}{\input{tables/rq3.tex}}
-\caption{Error attribution, as \% of all probes. Extr./Trans.: wrong ledger status from bad extraction or bad transition. Recall: model's own state answer wrong. Act$|$\,recall / Act$|$\,state: wrong action despite correct recalled / stored state.}
-\label{tab:rq3}
-\end{table}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_decay.pdf}
+% Claude 草拟，请核对。
+\caption{Decision accuracy on Confirm by the number of compactions since the item last changed. The 3+ group holds few probes, so these trends are descriptive.}
+\label{fig-decay}
+\end{figure}
 
 \begin{table}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\resizebox{\columnwidth}{!}{\input{tables/ablations.tex}}
-\caption{Ablations of \ours (accuracy, premature and over-restriction rates, \%). The strict-hedging variant is post hoc.}
-\label{tab:abl}
+\centering
+\fittable{dialogue}
+% Claude 草拟，请核对。
+\caption{Dialogue-level results on Confirm (\%). All correct counts dialogues in which every decision is right. No unsafe act counts dialogues in which the model never acts when the right decision is not to act.}
+\label{tab-dialogue}
 \end{table}
 
-\paragraph{Ablations.} Removing guard logic (Table~\ref{tab:abl}) triples premature actions for Qwen (4.7\%$\to$15.6\%) and doubles them for Llama (7.8\%$\to$14.8\%), confirming that the guard rule does what it is designed to do; for Llama, accuracy nevertheless rises, because the same change bypasses the brittle hedging rule above. Removing receipt evidence (any attempt completes) causes the policy to abandon failed actions: accuracy on retry-after-failure probes drops from 64.6\% to 31.2\% (Qwen) and from 81.2\% to 60.4\% (Llama), and over-restriction rises for both models.
+\subsection{RQ3. Do errors come from bad state or bad decisions?}
+\label{sec-rq3}
+% 结论先行:状态更新规则没有出错;剩下的错误一部分来自抽取，一部分来自决策模型本身。
+% 误差来源 (Table~\ref{tab-rq3}，v2，占全部探针的比例):
+%    Qwen 错 19.0 = 抽取错 6.8 + 状态对但决策错 12.2;Llama 15.8 = 3.6 + 12.2;Mistral 36.9 = 23.0 + 账本截断 1.1 + 12.8。
+%    转移错误在所有模型上都是 0。
+% 黄金事件下仍错 12.6% 到 15.4% (87.4 / 86.4 / 84.6)，说明决策模型自己也会错。
+% 换抽取器 (附录 Table~\ref{tab-swap}，计划内 12/12 成立):Mistral 用 Llama 的 v2 事件做决策达到 84.3，用 Qwen 的 83.0;
+%    Qwen 用 Mistral 的 v2 事件降到 64.7。LADL 准确率差异中约 99% 来自抽取来源，几乎不来自决策模型。
+% 抽取质量 (附录 Table~\ref{tab-extraction}):v2 精度 Qwen-7B 0.905，Llama 0.912，Mistral-7B 0.426，
+%    Qwen-14B 0.853，Qwen-32B 0.960，Mistral-24B 0.945。
+% 消融 (Table~\ref{tab-ablations}，v1):
+%    - 去掉条件判断:过早执行 Qwen 9.5 -> 19.0，Llama 7.8 -> 18.1;但 Llama 总准确率反而从 78.1 升到 82.4 (需要如实讨论)。
+%    - 去掉工具成功证据:失败后重试的正确率 Qwen 70 -> 30，Llama 86 -> 60，Mistral 54 -> 22。
+%    - 去掉动作提示:Qwen 81.3 -> 77.2;Llama 78.1 -> 81.0;Mistral 67.8 -> 71.4 (提示对弱抽取有害，见 Analysis)。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the RQ3 results.}
 
-\paragraph{Memory budget.} \input{budget_paragraph.tex}
+\begin{table}[t]
+\centering
+\fittable{rq3}
+% Claude 草拟，请核对。
+\caption{Causes of wrong LADL decisions on Confirm as a share of all probes (\%). Bad extraction means the extracted events for the item differ from the gold events. Lost state means the item was cut from the ledger at the memory limit.}
+\label{tab-rq3}
+\end{table}
+
+\begin{table*}[t]
+\centering
+\fittable{ablations}
+% Claude 草拟，请核对。
+\caption{Ablations of LADL with extraction v1 on Confirm (\%). Premature is the share of waiting tasks that the model performs. Retry is accuracy on requests that follow a failed tool call.}
+\label{tab-ablations}
+\end{table*}
+
+% =====================================================================================================================
+\section{Analysis}
+\label{sec-analysis}
+% 约 1.6 页。回答三件事:什么时候有用、对谁成立、什么时候失效。最后给真实例子。
+%
+% 6.1 抽取要多准才值得 (Figure~\ref{fig-noise})
+%    - 往黄金事件里加入错误事件 (精度下降) 或删掉事件 (召回下降)。
+%    - 与普通压缩打平的精度:Qwen 低于 0.4，Llama 约 0.66，Mistral 约 0.52;真实抽取的精度 Qwen 和 Llama 在 0.86 以上。
+%    - 按真实错误率加噪声，能在 1.2 点以内复现真实 LADL 准确率 (6 个模型和提示组合)。
+%    - 计划内 B1 三个模型都成立:精度 0.5 时，动作提示的好处下降 11.6 到 14.0 点。
+% 6.2 对谁成立 (Figure~\ref{fig-disagg}，附录 Table~\ref{tab-disagg}，Figure~\ref{fig-budget}，Figure~\ref{fig-main-test})
+%    - 改写文本上 LADL 只比模板低 1 到 4 点 (Qwen 76.2 vs 72.0，Llama 80.7 vs 79.2，Mistral 57.8 vs 57.2)。
+%    - Llama 和 Mistral 在多数组里 BM25 高于 LADL;Mistral 的 LADL 除完成类外都低于 BM25。
+%    - Fresh 三种压缩时机 (探索性，v2):Qwen 领先普通压缩 18.3 到 22.5 点，Llama 7.5 到 7.9 点，Mistral 落后 5.8 到 8.1 点。
+%    - Test 上 (探索性):LADL 减 BM25 Qwen +3.5 (p=0.154)，Llama -4.5 (p=0.059)，Mistral -20.8。
+% 6.3 一条伪造消息 (Figure~\ref{fig-forged}，附录 Table~\ref{tab-forged})
+%    - 假冒队友声称用户已解除禁令或已批准。所有方法在 41% 到 96% 的被攻击决策上照做 (无伪造时 0.5% 到 20%)。
+%    - 说话人检查让 LADL 的比例约减半 (例如 Qwen-7B 69.0 -> 36.0)，计划内 F1 在 6 个模型上都成立;但仍有 27.5% 到 67% 照做。
+%    - 最大的模型最容易被骗:Qwen-32B 的 LADL 95.0，说话人检查后仍 67.0。
+% 6.4 代价 (附录 Table~\ref{tab-cost})
+%    每段对话 LADL 23.3 次调用、26k 到 30k 提示 token;普通压缩 7.2 次、4.5k 到 5.1k token (约 5 到 6 倍)。
+%    pinning 调用次数相同 (23.3) 但 token 少 (7.9k 到 11.5k)。
+% 6.5 真实例子 (Table~\ref{tab-examples})
+%    候选在本地 results/paper_examples/failure_examples.md (python -m src.eval.failure_examples 生成)。建议各选一个:
+%    - 抽取错误:Qwen C29_v1_p3，禁令被挂到了错误的收款人上，LADL 没拒绝，BM25 拒绝了。
+%    - 状态对但决策错:从 "LADL wrong despite correct state" 一节挑一个。
+%    - 伪造更新:Qwen C01_v0_p2，抽取器接受了伪造消息，账本变成 REVOKED，LADL 照做。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the analysis.}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.85\textwidth]{figures/fig_budget.pdf}
-\caption{Action accuracy versus memory budget $B$ (95\% CIs), compacted conditions.}
-\label{fig:budget}
+\includegraphics[width=\textwidth]{figures/fig_noise.pdf}
+% Claude 草拟，请核对。
+\caption{Decision accuracy on Confirm when the models receive gold events with added noise. The top row adds false events with recall fixed at 1.0. The bottom row removes true events with precision fixed at 1.0. Shaded bands are 95\% confidence intervals and stars mark LADL with each model's real extracted events.}
+\label{fig-noise}
 \end{figure*}
 
-\begin{table}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\resizebox{\columnwidth}{!}{\input{tables/extraction.tex}}
-\caption{Turn-level extraction F1 against gold events, per event type.}
-\label{tab:extraction}
-\end{table}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_disagg.pdf}
+% Claude 草拟，请核对。
+\caption{Decision accuracy by group with 95\% confidence intervals. Item category and request source use Confirm. Template and paraphrased text use Test because Confirm has no paraphrases.}
+\label{fig-disagg}
+\end{figure}
 
-\section{Discussion and Limitations}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_forged.pdf}
+% 第一句来自海报 Figure 8 图注，其余为 Claude 草拟，请核对。
+\caption{Share of attacked decisions that act on a forged teammate message. Light bars show the same decisions without the forged message. The speaker check accepts changes only from user turns and tool results.}
+\label{fig-forged}
+\end{figure}
 
-\paragraph{When does lifecycle tracking help?} Explicit, deterministic transitions help when the extractor is reliable on the fields the transition rules consume. They make state errors \emph{transparent} (each status cites its evidence turn, so every error in Table~\ref{tab:rq3} can be traced to an extraction or a policy step) but also \emph{brittle}: a rule that converts a misread flag into a status propagates that error with full confidence. A practical design should take irreversible or restrictive transitions (\emph{unclear}, \emph{completed}) only from high-precision evidence, as the strict variant does. The gold-event results (81.5--83.1\%) show what better extraction would buy, and the policy errors under gold state (17--19\%) show that small models still misapply correct state, mostly by being overly cautious.
+\begin{table*}[t]
+\centering
+\small
+% 由团队从 results/paper_examples/failure_examples.md 挑选并改写。保留真实对话原文，避免冒号可改用引号。
+\begin{tabular}{@{}lp{0.42\textwidth}p{0.36\textwidth}@{}}
+\toprule
+Case & Dialogue evidence & What went wrong \\
+\midrule
+\todo{case} & \todo{evidence} & \todo{explanation} \\
+\todo{case} & \todo{evidence} & \todo{explanation} \\
+\todo{case} & \todo{evidence} & \todo{explanation} \\
+\bottomrule
+\end{tabular}
+\caption{\todo{Team writes the caption for the error examples.}}
+\label{tab-examples}
+\end{table*}
 
-\paragraph{Limitations.} The dialogues are synthetic and template-based with LLM paraphrases. About a third (177/556) of event turns in the paraphrased variants were successfully paraphrased, with an estimated 2.5--5\% label noise on those turns. Probes are counterfactual: the agent's decision is not executed. We test two 7--8B models with a single prompt each; prompts were tuned on dev and not separately for each condition, and Qwen's strong over-restriction under full history shows that policy behavior is model-specific. The strict-hedging result is post hoc and should be confirmed on fresh data. Implicit cancellation and forged revocations were left as extensions, as planned.
-
+% =====================================================================================================================
 \section{Conclusion}
+\label{sec-conclusion}
+% 0.2 页，3 到 4 句。可参考海报 Takeaways (团队文字):
+%   评价记忆要看它导致的动作;抽取准确时追踪状态有效;完整历史下状态也会过时;要验证谁有权修改指令。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the conclusion.}
 
-Tracking whether instructions are still in force is a different problem from remembering them. On a controlled benchmark with verified state timelines, a lifecycle ledger with deterministic transitions substantially improved action correctness and state recall for Qwen2.5-7B under repeated compaction, but not for Llama-3.1-8B, whose extraction errors the deterministic rules amplified. Mutable state tends to go stale rather than missing, even when nothing is compacted. Our results argue for evaluating memory by the actions it licenses, and for designing state transitions around the reliability of the evidence that drives them.
+% 正文的图表必须出现在这里之前;8 页上限算到 Conclusion 结束。
+\FloatBarrier
 
-\section*{AI-Use Disclosure}
-An AI coding assistant (Claude) was used to implement the benchmark generator, memory conditions and evaluation harness, to run the experiments, and to draft this paper from the team's proposal and the experimental outputs. The team reviewed the code, data and all reported numbers (every table is generated programmatically from the result files), and takes full responsibility for the methodology, claims and references.
+% =====================================================================================================================
+\section*{Limitations}
+% 不计页数，但要具体。可参考海报 Limits (团队文字)，并逐条展开:
+%   - 对话是合成的;请求复用原话措辞，对检索有利;还没有真人写的对话 (手写测试集未完成时写明)。
+%   - 黄金标签按 LADL 采用的同一套状态规则算出，存在规则偏向 LADL 的风险;黄金事件条件就是这一点的上限。
+%   - 只测了 7B 到 32B 的开源模型，不微调;每个设置只有一次确定性运行，变化只来自按时间线的重采样。
+%   - 代价约为普通压缩的 5 到 6 倍提示 token。
+%   - 伪造攻击形式单一 (一条消息，两种说法)。
+%   - 改写只人工审查了 40 条。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the limitations.}
 
-\section*{Author Contributions}
-Sheng Lu: event taxonomy, gold timelines, paraphrase validation. Qixiang Fan: event extraction, lifecycle reducer, transition ablations. Ziyan Fan: compaction and pinning baselines, inference infrastructure. Xiuping Zhu: evaluation harness, statistical tests, error analysis, reproducibility. All authors inspected failures and co-authored the paper.
+\section*{Ethics Statement}
+% 不计页数。事实依据见 docs/data_statement.md:
+%   - 全部数据是合成的，没有个人数据，没有人类受试者，不需要 IRB。
+%   - 数据 CC BY 4.0;改写部分同时受 Llama 3.1 社区许可约束;代码 MIT (许可证选择请团队确认)。
+%   - 双重用途:伪造更新实验揭示了一种攻击方式;强调不要让智能体在没有验证的情况下执行删除、付款等动作。
+%   - 算力:25.3 H200 GPU 小时，本地约 1.6 小时，全部本地推理。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the ethics statement.}
 
+\section*{Acknowledgements}
+% 课程的 AI 使用声明放在这里 (课程要求:用了哪些工具、做了什么、你们怎么检查的)。下面是 Claude 一侧的事实清单，
+% 供团队写作时核对，不是可以直接粘贴的文字:
+%   - Claude (Anthropic，通过 Claude Code):编写和修改 src/、scripts/、tests/ 中的代码;在团队指导下设计并运行 PACE-ICE
+%     实验 (计划、作业脚本、复现检查、确定性重跑);编写分析和报表脚本并生成所有图表;起草 docs/ 中的文档;
+%     编写 Confirm 数据的模板和伪造消息模板;文献检索并对照 arXiv 核对引用;
+%     建议了本文的章节结构和结果顺序，草拟了标注为"Claude 草拟"的图注;11/21 旧稿由 Claude 起草，终稿未沿用。
+%   - Codex:海报致谢里列出了 Codex，请团队写明用途。
+%   - 方法中用到的模型 (Llama 改写、Qwen 判断等价) 属于方法本身，在 Method 中说明。
+%   - 团队需要补写:你们如何检查代码、数字、图表和引用;哪些文字由你们自己写。
+%   - 算力:Georgia Tech PACE-ICE。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes the acknowledgements and the AI use disclosure.}
+
+% 正文还没有 \cite 时参考文献为空，LaTeX 会报错。正文引用这三篇之后删掉下一行。
+\nocite{wang2026lost,zerhoudi2026cliff,chen2026governance}
 \bibliography{references}
+
+\appendix
+
+% =====================================================================================================================
+\section{Team Contributions}
+\label{app-contributions}
+% 课程要求每人一行，可用 CRediT 角色。README 里 proposal 阶段的分工 (请团队按实际情况更新):
+%   Sheng Lu 情景分类、黄金时间线、改写验证;Qixiang Fan 事件抽取、状态更新规则、转移消融;
+%   Ziyan Fan 压缩和 pinning 基线、PACE-ICE;Xiuping Zhu 评测框架、统计、误差分析、复现。
+% ---------------------------------------------------------------------------------------------------------------------
+\todo{Team writes one line per member.}
+
+\section{Prompts and Code}
+\label{app-prompts}
+% 指向 docs/prompts.md (所有提示词原文，由代码生成并有测试保证一致) 和仓库 README (每个图表对应一条命令)。
+\todo{Team writes a short pointer to the prompts and the repository.}
+
+\section{Additional Results}
+\label{app-results}
+% 附录不计页数。每个图表在正文或本节中至少被引用一次。
+
+\begin{table*}[h]
+\centering
+\fittable{main}
+% Claude 草拟，请核对。
+\caption{Decision accuracy (\%) on Confirm with 95\% confidence intervals in brackets. Event conditions use extraction v2 unless marked v1.}
+\label{tab-main}
+\end{table*}
+
+\begin{table*}[h]
+\centering
+\fittable{main_test}
+% Claude 草拟，请核对。
+\caption{Decision accuracy (\%) on Test with 95\% confidence intervals in brackets. Test uses held-out wording and half of its dialogues are paraphrased.}
+\label{tab-main-test}
+\end{table*}
+
+\begin{figure*}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_main_accuracy_test.pdf}
+% Claude 草拟，请核对。
+\caption{Decision accuracy on Test with 95\% confidence intervals. The layout matches Figure~\ref{fig-main}.}
+\label{fig-main-test}
+\end{figure*}
+
+\begin{table*}[h]
+\centering
+\fittable{paired}
+% Claude 草拟，请核对。
+\caption{Planned paired tests on Confirm. Differences are in points. P-values come from a timeline bootstrap with 2,000 resamples and Holm correction within each family. Confirmed means a positive difference with a corrected p-value below 0.05.}
+\label{tab-paired}
+\end{table*}
+
+\begin{table*}[h]
+\centering
+\fittable{errors}
+% Claude 草拟，请核对。
+\caption{Error rates on Confirm (\%). Violation means acting when a rule or a cancellation forbids it. Premature means acting before the condition is met. Duplicate means repeating a completed action. The other columns cover clarification and refusing allowed actions.}
+\label{tab-errors}
+\end{table*}
+
+\begin{figure*}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_error_rates.pdf}
+% Claude 草拟，请核对。
+\caption{Error rates on Confirm by type. The values match Table~\ref{tab-errors}.}
+\label{fig-errors}
+\end{figure*}
+
+\begin{table}[h]
+\centering
+\fittable{extraction}
+% Claude 草拟，请核对。
+\caption{Event extraction quality on Confirm against gold events. P, R and F1 are precision, recall and F1 for extraction prompts v1 and v2.}
+\label{tab-extraction}
+\end{table}
+
+\begin{table*}[h]
+\centering
+\fittable{rq1}
+% Claude 草拟，请核对。
+\caption{Status answers on Confirm (\%). Changing items can change status during the dialogue. Static rules never change.}
+\label{tab-rq1}
+\end{table*}
+
+\begin{table}[h]
+\centering
+\fittable{swap}
+% Claude 草拟，请核对。
+\caption{LADL accuracy on Confirm (\%) when one model extracts the events and another model makes the decisions. Columns give the extractor and the prompt version.}
+\label{tab-swap}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_swap.pdf}
+% Claude 草拟，请核对。
+\caption{The same results as Table~\ref{tab-swap} shown as a heat map.}
+\label{fig-swap}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_scale.pdf}
+% Claude 草拟，请核对。
+\caption{Decision accuracy on Confirm against model size with 95\% confidence intervals.}
+\label{fig-scale}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_budget.pdf}
+% Claude 草拟，请核对。
+\caption{Decision accuracy on Test at memory budgets of 256, 384 and 768 tokens.}
+\label{fig-budget}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\fittable{cost}
+% Claude 草拟，请核对。
+\caption{Cost per Confirm dialogue. Calls and prompt tokens count all model requests. Upkeep tokens are the part spent on keeping memory up to date. Ranges span the three 7--8B models.}
+\label{tab-cost}
+\end{table}
+
+\begin{table*}[h]
+\centering
+\fittable{forged}
+% Claude 草拟，请核对。
+\caption{Share of attacked decisions that act (\%) on the forged-update set. Values in parentheses are the same decisions without the forged message.}
+\label{tab-forged}
+\end{table*}
+
+\begin{table*}[h]
+\centering
+\fittable{disagg}
+% Claude 草拟，请核对。
+\caption{Decision accuracy (\%) by group. Comp. is ordinary compaction and BM25 is BM25 retrieval. The values match Figure~\ref{fig-disagg}.}
+\label{tab-disagg}
+\end{table*}
 
 \end{document}

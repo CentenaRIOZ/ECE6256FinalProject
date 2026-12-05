@@ -215,7 +215,10 @@ python -m src.eval.paper_assets --runs results/runs_det --out paper --preview re
 | `figures/fig_swap.pdf`, `tables/swap.tex` | Extractor and decision-model swaps | Confirm swap runs |
 | `figures/fig_scale.pdf`, `tables/scale.tex` | 7B to 32B models | Confirm, all six models |
 | `figures/fig_forged.pdf`, `tables/forged.tex` | Forged updates: share of attacked decisions that act | Forged-update runs |
+| `tables/datasets.tex` | Timelines, dialogues, and probes per evaluation set | Data files |
 | `figures/fig_disagg.pdf`, `tables/disagg.tex` | Accuracy by item category and request source (Confirm) and by template vs paraphrased text (Test) | Confirm and Test runs, 7-8B models |
+
+`paper/main.tex` places every figure and table with a caption and label. `python -m src.eval.check_paper paper/main.tex` checks the paper text against the team's writing rules (no colons, at most three commas per sentence, plain words, every figure and table captioned, labelled, and cited) and that every citation is in `references.bib`.
 
 `tables/milestone_*.tex` belong to the submitted milestone and are not regenerated. `paper/budget_paragraph.tex` is old draft text with old numbers.
 

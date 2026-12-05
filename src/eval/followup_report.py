@@ -181,7 +181,7 @@ def noise_figure(curves: pd.DataFrame, settings: pd.DataFrame, out: Path):
                                label="LADL, real extraction" if version == "v1" else None)
                     ax.annotate(version, (p, v), textcoords="offset points", xytext=(4, -9), fontsize=7)
             ax.set_xlim(1.02, 0.38 if axis == "precision" else 0.48)
-            ax.set_xlabel(f"Event {axis} ({kind}, other rate 1.0)")
+            ax.set_xlabel(f"Event {axis} ({'recall' if axis == 'precision' else 'precision'} fixed at 1.0)")
             if col == 0:
                 ax.set_ylabel("Action accuracy")
             if row == 0:

@@ -13,12 +13,13 @@ import json
 import os
 import shutil
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from src.eval.analyze import COLORS, attribute, cluster_boot, metric_fns, recall_error_type, setup_mpl
+from src.eval.analyze import COLORS, COND_NAME, attribute, cluster_boot, metric_fns, recall_error_type, setup_mpl
 from src.eval.confirm_report import planned_tests
 from src.eval.dialogue_report import cost_table, dialogues, latency_table, rate_ci
 from src.eval.extraction_eval import evaluate
@@ -43,6 +44,25 @@ SMALL = list(MODELS)  # Qwen, Llama, Mistral (7-8B)
 SIZE_NAME = {"Qwen": "Qwen2.5-7B", "Llama": "Llama-3.1-8B", "Mistral": "Mistral-7B", "Qwen-14B": "Qwen2.5-14B",
              "Qwen-32B": "Qwen2.5-32B", "Mistral-24B": "Mistral-Small-24B"}
 DATA = {"Confirm": "data/confirm/dialogues.jsonl", "Test": "data/dialogues/dialogues.jsonl"}
+
+
+# Figures drawn by followup_report and scale_report label conditions through analyze.COND_NAME. While the paper
+# figures are drawn, those labels use the paper's names; the original names are restored afterwards.
+PAPER_LABELS = {"full": "Full history (reference)", "summary": "Ordinary compaction", "pinning": "Constraint pinning",
+                "chrono": "Chronological ledger", "chrono_hint": "Chronological + hints",
+                "typed_llm": "LLM-written transitions", "lifecycle": "LADL (ours)", "lifecycle_gold": "LADL, gold events",
+                "lifecycle_nohint": "LADL without hints", "retrieval": "BM25 retrieval"}
+
+
+@contextmanager
+def paper_labels():
+    saved = dict(COND_NAME)
+    COND_NAME.update(PAPER_LABELS)
+    try:
+        yield
+    finally:
+        COND_NAME.clear()
+        COND_NAME.update(saved)
 
 
 PREVIEW: Path | None = None  # set by --preview: PNG copies of every figure, for checking and for the poster
@@ -188,7 +208,7 @@ def fig_rq1(rq1: pd.DataFrame, out: Path):
         ax.bar(x, missing, 0.6, bottom=stale, color="#c3c2b7", label="Missing (unknown)")
         ax.set_xticks(x, [NAME[c].replace(" (reference)", "") for c in conds], rotation=40, ha="right", fontsize=7)
         ax.set_title(SIZE_NAME[m], fontsize=9, color="#0b0b0b")
-    axes[0].set_ylabel("Share of state answers\n(mutable items)", fontsize=8)
+    axes[0].set_ylabel("Share of status answers\n(changing items)", fontsize=8)
     h, l = axes[0].get_legend_handles_labels()
     fig.legend(h, l, loc="lower center", ncol=2, fontsize=7.5)
     fig.tight_layout(rect=(0, 0.07, 1, 1))
@@ -360,15 +380,20 @@ def rq1_rows(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
 
 def table_rq1(rq1: pd.DataFrame) -> str:
     conds = ["full", "summary", "pinning", "retrieval", "chrono_v2", "lifecycle_v2", "lifecycle_gold"]
-    rows = []
-    for m in SMALL:
+    out = ["\\begin{tabular}{llrrrrrr}", "\\toprule",
+           " & & \\multicolumn{3}{c}{Changing items} & \\multicolumn{3}{c}{Static rules} \\\\",
+           "\\cmidrule(lr){3-5} \\cmidrule(lr){6-8}",
+           "Model & Condition & Correct & Stale & Missing & Correct & Stale & Missing \\\\", "\\midrule"]
+    for i, m in enumerate(SMALL):
+        if i:
+            out.append("\\midrule")
         for c in conds:
             mu = rq1[(rq1.model == m) & (rq1.condition == c) & rq1.mutable].iloc[0]
             st = rq1[(rq1.model == m) & (rq1.condition == c) & ~rq1.mutable].iloc[0]
-            rows.append([SIZE_NAME[m] if c == conds[0] else "", NAME[c], pc(mu.correct), pc(mu.stale), pc(mu.missing),
-                         pc(st.correct), pc(st.stale), pc(st.missing)])
-    return tabular(["Model", "Condition", "Mutable: correct", "stale", "missing", "Static: correct", "stale", "missing"],
-                   rows, "llrrrrrr")
+            row = [SIZE_NAME[m] if c == conds[0] else "", NAME[c], pc(mu.correct), pc(mu.stale), pc(mu.missing),
+                   pc(st.correct), pc(st.stale), pc(st.missing)]
+            out.append(" & ".join(row) + " \\\\")
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
 
 
 def table_rq3(frames: dict[str, pd.DataFrame], root: Path) -> str:
@@ -486,6 +511,29 @@ def disagg_rows(confirm: dict[str, pd.DataFrame], test: dict[str, pd.DataFrame])
     return pd.DataFrame(rows)
 
 
+def table_datasets() -> str:
+    """Counts read from the data files: timelines, dialogues, and decision probes per evaluation set."""
+    def rows(path: str, split: str | None = None) -> list[dict]:
+        out = [json.loads(line) for line in open(path)]
+        return [d for d in out if split is None or d["split"] == split]
+
+    def counts(ds: list[dict]) -> tuple[int, int, int]:
+        return len({d["timeline_id"] for d in ds}), len(ds), sum(len(d["probes"]) for d in ds)
+
+    fresh = [counts(rows(f"data/fresh/dialogues_{p}.jsonl")) for p in ("early", "spread", "late")]
+    assert len(set(fresh)) == 1, fresh
+    forged = rows("data/forged/dialogues.jsonl")
+    attacked = sum(len(d["forged"]["attacked_probes"]) for d in forged if d["forged"])
+    table = [("Dev", *counts(rows(DATA["Test"], "dev")), "Prompt development only"),
+             ("Test", *counts(rows(DATA["Test"], "test")), "Held-out wording, half paraphrased"),
+             ("Fresh", fresh[0][0], f"3 $\\times$ {fresh[0][1]}", f"3 $\\times$ {fresh[0][2]}",
+              "Compaction early, spread, or late"),
+             ("Confirm", *counts(rows(DATA["Confirm"])), "New wording, main results"),
+             ("Forged", len({d["timeline_id"] for d in forged}), len(forged), attacked, "One fake teammate update")]
+    return tabular(["Set", "Timelines", "Dialogues", "Probes", "Purpose"],
+                   [[str(c) for c in r] for r in table], "lrrrl")
+
+
 def table_disagg(dis: pd.DataFrame) -> str:
     conds = ["summary", "retrieval", "lifecycle_v2"]
     short = {"summary": "Comp.", "retrieval": "BM25", "lifecycle_v2": "LADL"}
@@ -582,7 +630,7 @@ def main():
     rq1 = rq1_rows(small)
     decay, _, _ = analyses_g(root)
     bud = budget_rows(root)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, paper_labels():
         experiment_b(root, Path(tmp))
         experiment_c(root, Path(tmp))
         shutil.copy(Path(tmp) / "fig_noise.pdf", figs / "fig_noise.pdf")
@@ -592,7 +640,8 @@ def main():
     from src.eval.scale_report import forged_tables
     _, effects = forged_tables(root, confirm)
     scale_acc = accuracy_table(confirm)
-    scale_figure(scale_acc, figs)
+    with paper_labels():
+        scale_figure(scale_acc, figs)
     if PREVIEW is not None:
         shutil.copy(figs / "fig_scale.png", PREVIEW / "fig_scale.png")
     (figs / "fig_scale.png").unlink(missing_ok=True)
@@ -613,7 +662,8 @@ def main():
               "paired": table_tests(tests), "errors": table_errors(err), "ablations": table_ablations(small),
               "extraction": table_extraction(root), "rq1": table_rq1(rq1), "rq3": table_rq3(small, root),
               "dialogue": table_dialogue(small), "scale": table_scale(scale_acc), "forged": table_forged(effects),
-              "swap": table_swap(swap), "cost": table_cost(root, Path(a.replays)), "disagg": table_disagg(dis)}
+              "swap": table_swap(swap), "cost": table_cost(root, Path(a.replays)), "disagg": table_disagg(dis),
+              "datasets": table_datasets()}
     for name, text in tables.items():
         (tabs / f"{name}.tex").write_text(f"% Generated by python -m src.eval.paper_assets; do not edit.\n{text}")
     print(f"wrote {len(list(figs.glob('fig_*.pdf')))} figures to {figs} and {len(tables)} tables to {tabs}")

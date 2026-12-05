@@ -471,3 +471,32 @@ def test_prompts_document_matches_the_code():
     from pathlib import Path
     from src.eval.dump_prompts import build
     assert Path("docs/prompts.md").read_text() == build(), "run: python -m src.eval.dump_prompts --out docs/prompts.md"
+
+
+def test_paper_checker_flags_the_writing_rules(tmp_path):
+    from src.eval.check_paper import check
+    (tmp_path / "references.bib").write_text("@misc{known,\n title={T}}\n")
+    (tmp_path / "tables").mkdir()
+    (tmp_path / "tables" / "t.tex").write_text("% Generated: header comment is fine\nA & B: C \\\\\n")
+    tex = r"""\title{A Plain Title}
+\begin{document}
+% A comment: with a colon, and, many, commas, here.
+One sentence, with, three, commas. Another sentence has a colon: here. We use 2,000 resamples, e.g. this one.
+\todo{Team writes: this part, later, with, commas.} We utilize \citep{known,missing} and see Table~\ref{tab-a}.
+\begin{table}\fittable{t}\caption{A caption.}\label{tab-a}\end{table}
+\begin{figure}\caption{No label here.}\end{figure}
+\begin{figure}\caption{Never cited.}\label{fig-b}\end{figure}
+\end{document}
+"""
+    (tmp_path / "main.tex").write_text(tex)
+    errors, warnings, todos = check(tmp_path / "main.tex")
+    text = "\n".join(errors)
+    assert todos == 1
+    assert sum("rule 1, colon," in e for e in errors) == 1  # comment and TODO ignored, one colon in the text
+    assert "colon in t.tex line 2" in text  # included table, header comment ignored
+    assert not any("rule 3" in e for e in errors)  # three commas allowed; 2,000 is a number
+    assert "has no label" in text and "fig-b is not cited" in text and "tab-a" not in text
+    assert "'missing'" in text and "'known'" not in text
+    assert any("utilize" in w for w in warnings)
+    (tmp_path / "main.tex").write_text(tex.replace("One sentence, with, three, commas.", "One, two, three, four, five."))
+    assert any("rule 3, 4 commas" in e for e in check(tmp_path / "main.tex")[0])
