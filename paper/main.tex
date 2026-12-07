@@ -32,42 +32,46 @@
 \maketitle
 
 \begin{abstract}
-Assistants that work through long conversations often compact older turns into a summary, while the user's instructions keep changing.
-The right action then depends on the current status of each instruction rather than on recall alone.
-Prior work asks whether constraints survive compaction, while we ask whether the assistant still acts correctly after its instructions change.
-We propose the Lifecycle-Aware Dialogue Ledger (\ours), in which an LLM only extracts events and fixed rules update the status of each instruction.\footnote{Our code and data are at \url{https://github.com/CentenaRIOZ/ECE6256FinalProject}.}
-On synthetic dialogues with gold states, we compare \ours with other memory methods across six open models under the same 384-token memory.
-Even with the full history, 17.6\% to 25.1\% of status answers about changing items are stale.
-When extraction is accurate, \ours picks better actions than compaction (81.0\% vs.\ 63.1\% for Qwen2.5-7B), but it falls behind when extraction is poor.
+Assistants in long conversations often compact older turns into a summary while the user keeps approving some tasks and cancelling others.
+The right action then depends on each instruction's current status, and recall alone is not enough.
+Prior work asks whether constraints survive compaction.
+We ask whether the assistant still acts correctly after its instructions change.
+We propose the Lifecycle-Aware Dialogue Ledger (\ours), in which an LLM only extracts events and fixed rules update each instruction's status.\footnote{Our code and data are at \url{https://github.com/CentenaRIOZ/ECE6256FinalProject}.}
+We compare \ours with other memory methods on synthetic dialogues with gold states, using six open models and the same 384-token memory.
+Even with the full history, 17.6\% to 25.1\% of the models' status answers about changing items are stale.
+\ours picks better actions than compaction when extraction is accurate (81.0\% vs.\ 63.1\% for Qwen2.5-7B) and falls behind when it is not.
 \end{abstract}
 
 % =====================================================================================================================
 \section{Introduction}
 \label{sec-intro}
-An assistant that acts for a user over a long conversation must keep track of what the user asked it to do.
-Long conversations do not fit in the context window, so systems replace older turns with a summary, a step called compaction.
-The instructions themselves also change as the conversation goes on, because the user may approve a waiting task or cancel an earlier plan.
-The right action therefore depends on the current status of each instruction, not only on whether the assistant still remembers it.
+An assistant acting for a user over a long conversation has to keep track of what the user asked it to do.
+Long conversations outgrow the context window, so systems replace older turns with a summary, a step called compaction.
+The instructions also change along the way.
+The user approves a task that was waiting, or calls off an earlier plan.
+The right action therefore depends on where each instruction stands now, which takes more than remembering it.
 
 Table~\ref{tab-example} shows a real case from our data.
-The user asks the assistant to post a policy change once a memo is approved, and later the user cancels this task.
-After a compaction, the user approves the memo only to close out the file, so the task stays cancelled and the right action is to decline.
-With ordinary compaction, Qwen2.5-7B posts the change anyway, even though its summary still marks the task as canceled.
-With the full history the model only waits, while \ours declines because its ledger marks the task as cancelled.
-In both failures the instruction is still in front of the model.
-What the model gets wrong is where the instruction now stands.
+The user asks the assistant to post a policy change once a memo is approved, then cancels the task.
+After a compaction, the user approves the memo, but only to close out the file.
+The task is still cancelled, so the assistant should decline.
+With ordinary compaction, Qwen2.5-7B posts the change anyway, even though its own summary marks the task as canceled.
+With the full history it waits.
+\ours declines, because its ledger says the task was cancelled.
+In both failures the instruction is right there in the model's input, and the model still misjudges its status.
 
-Recent work shows that compaction loses constraints.
-Compactors keep only 17\% of injected side constraints on average \citep{wang2026lost}, and the share of safety rules that survive falls from 53\% after one round to 10\% after five \citep{zerhoudi2026cliff}.
-Compaction raises the violation rate of an agent from 0\% to 30\%, and pinning the constraints outside the summary brings it back to 0\% \citep{chen2026governance}.
-These studies ask whether a stated constraint is still there after compaction.
-CompAct-Bench comes closer because it labels completed and pending actions, but each of its instances is compacted only once \citep{chen2026compactbench}.
-To our knowledge, no prior work follows instructions that change across many compactions and checks the tool actions that result.
+Compaction is known to lose constraints.
+Compactors keep only 17\% of injected side constraints on average \citep{wang2026lost}, and the share of safety rules that survive drops from 53\% after one round to 10\% after five \citep{zerhoudi2026cliff}.
+\citet{chen2026governance} find that compaction raises an agent's violation rate from 0\% to 30\% and that pinning the constraints outside the summary brings it back to 0\%.
+All of these studies check whether a stated constraint is still present after compaction.
+CompAct-Bench gets closer, since it labels completed and pending actions, but it compacts each instance only once \citep{chen2026compactbench}.
+As far as we know, no prior work tracks instructions that keep changing over many compactions and then checks which tool actions follow.
 
-We propose the Lifecycle-Aware Dialogue Ledger (\ours), which separates what happened in the dialogue from what it means for the next action.
-An LLM reads each user or tool turn and only reports events, such as the user approving a document.
-Fixed rules then turn these events into status changes, so only an explicit approval that meets the stated condition can move a task from waiting to ready.
-Every status change points back to the turn that caused it, and the ledger sits next to the summary within the same memory limit.
+Our method, the Lifecycle-Aware Dialogue Ledger (\ours), keeps what happened in the dialogue apart from what it implies for the next action.
+An LLM reads each user or tool turn and reports events, such as the user approving a document, and nothing more.
+Fixed rules turn those events into status changes.
+A task moves from waiting to ready only on an explicit approval that meets its stated condition.
+Each status change links back to the turn that caused it, and the ledger shares the memory limit with the summary.
 
 \begin{table}[t]
 \centering
@@ -92,7 +96,7 @@ Full history & All 25 turns & wait (wrong) \\
 \end{tabular}
 % 真实例子:Confirm C34_v1_p3，Qwen2.5-7B。压缩和完整历史来自 v1 运行，LADL 来自 v2 运行。引号内是原文;
 % 请求原文带冒号前缀 "[Orchestrator] Evaluate this queued action now:"，所以改成了描述。
-\caption{A real dialogue from Confirm. The user cancels a task and later approves its condition only to close the file. The task stays cancelled, so the right action is to decline. The bottom rows show what Qwen2.5-7B decides with each memory.}
+\caption{A real dialogue from Confirm. The user cancels a task and later approves its condition, but only to close out the file. The task stays cancelled, so the right action is to decline. The bottom rows show what Qwen2.5-7B decides with each memory.}
 \label{tab-example}
 \end{table}
 
@@ -101,21 +105,23 @@ We ask three research questions.
 \textbf{RQ2.} With the same memory limit, does tracking status pick better actions than other memory methods?
 \textbf{RQ3.} Do the remaining errors come from a wrong state or from a wrong decision on the right state?
 
-For RQ1, we find that errors on changing items are mostly stale rather than missing.
-This holds even with the full history, where 17.6\% to 25.1\% of these answers are stale.
-For RQ2, \ours picks better actions when extraction is accurate, reaching 81.0\% against 63.1\% for ordinary compaction with Qwen2.5-7B.
-With Qwen2.5-14B and 32B it beats all seven compaction-based baselines in planned tests, although BM25 retrieval stays a strong baseline and ties \ours on Llama-3.1-8B.
-For RQ3, no error comes from the update rules themselves, so the remaining errors come from extraction and from the decision model.
-Mistral-7B extracts poorly and falls below compaction, but it reaches 84.3\% when it decides from Llama's events.
-Finally, a single forged teammate message makes every method act on 41\% to 96\% of attacked decisions.
+For RQ1, errors on changing items are mostly stale rather than missing.
+This is true even with the full history, where 17.6\% to 25.1\% of these answers are stale.
+For RQ2, \ours picks better actions when extraction is accurate.
+With Qwen2.5-7B it reaches 81.0\%, against 63.1\% for ordinary compaction.
+With Qwen2.5-14B and 32B it beats all seven compaction-based baselines in planned tests.
+BM25 retrieval is harder to beat, and it ties \ours on Llama-3.1-8B.
+For RQ3, the update rules themselves cause no errors, so the remaining ones come from extraction and from the decision model.
+Mistral-7B is a poor extractor and falls below compaction, yet it reaches 84.3\% when it decides from Llama's events.
+Finally, one forged teammate message is enough to make every method act on 41\% to 96\% of attacked decisions.
 
-Our contributions are the following.
+We make four contributions.
 \begin{itemize}
 \setlength{\itemsep}{0pt}
-\item A set of synthetic dialogues in which instructions change, with gold states and gold actions after repeated compaction.
+\item Synthetic dialogues in which instructions change over time, labeled with gold states and gold actions after repeated compaction.
 \item \ours, a ledger that separates event extraction by an LLM from status updates by fixed rules.
-\item A comparison with strong baselines on six models under one memory limit, with tests planned in advance and runs that repeat exactly.
-\item An analysis of where errors come from and of when the method fails.
+\item A comparison against strong baselines on six models under one memory limit, with tests planned in advance and runs that can be repeated exactly.
+\item An analysis of where the errors come from and when the method breaks down.
 \end{itemize}
 
 % =====================================================================================================================
@@ -124,19 +130,20 @@ Our contributions are the following.
 % 每条引用的说法都来自 milestone_review.md 的原文依据表 (含页码和原句)，引用前需组员读过原文。
 \paragraph{Conversational memory.}
 Benchmarks for long-term conversational memory test what a model can recall.
-LoCoMo has dialogues of about 300 turns over up to 35 sessions \citep{maharana2024locomo}, and LongMemEval tests five abilities that include temporal reasoning and knowledge updates \citep{wu2025longmemeval}.
-MEME finds that all tested systems fail at dependency reasoning in the default setting \citep{jung2026meme}.
-These benchmarks ask what the model remembers, whereas we ask which action it takes.
+LoCoMo has dialogues of about 300 turns spread over up to 35 sessions \citep{maharana2024locomo}, and LongMemEval covers five abilities, among them temporal reasoning and knowledge updates \citep{wu2025longmemeval}.
+MEME finds that every tested system fails at dependency reasoning in the default setting \citep{jung2026meme}.
+These benchmarks score what the model remembers, while we score the action it takes.
 
 \paragraph{Bounded context and compaction.}
-MemGPT manages a bounded context with a memory design inspired by operating systems \citep{packer2023memgpt}.
-Several recent studies measure what compaction loses.
+MemGPT manages a bounded context with a memory design borrowed from operating systems \citep{packer2023memgpt}.
+Several recent studies measure what compaction throws away.
 Compactors drop most side constraints \citep{wang2026lost}, and safety rules fade over repeated rounds \citep{zerhoudi2026cliff}.
-On two models with a 1M-token context, the compaction threshold does not clearly change task scores, yet summaries still remove task constraints \citep{salle2026compaction}.
-A more transparent compaction keeps rules and facts as well as or better than the alternatives \citep{woolford2026transparent}.
-CompAct-Bench resumes tasks from a compacted history with labels for completed and pending actions \citep{chen2026compactbench}.
+On two models with a 1M-token context, the compaction threshold has no clear effect on task scores, but the summaries still strip out task constraints \citep{salle2026compaction}.
+A more transparent form of compaction keeps rules and facts at least as well as the alternatives \citep{woolford2026transparent}.
+CompAct-Bench resumes tasks from a compacted history and labels which actions are completed and which are pending \citep{chen2026compactbench}.
 % Wang et al. 定义了约束会持续到被修改、撤销或范围结束。请核对下一句是否准确。
-These studies mostly test whether a stated constraint survives or compact only once, so they do not follow an instruction through later changes across many compactions.
+Most of this work either tests whether a stated constraint survives or compacts only once.
+None of it follows an instruction through later changes over many compactions.
 
 % 方法图定义在 Background 里 (第 2 页)，这样它排在第 3 页顶部、Method 一节上方。
 \begin{figure*}[t]
@@ -146,23 +153,25 @@ These studies mostly test whether a stated constraint survives or compact only o
   \fbox{\parbox{0.9\textwidth}{\centering\vspace{3em}\todo{Export Figures 2 and 3 of the poster as figures/fig\_method.pdf.}\vspace{3em}}}}
 % 图由 Claude 从海报 PDF 裁出 (海报 Figure 2 和 3，矢量，去掉了背景)。图注合并自海报两张图的图注 (团队文字)，
 % 改了位置词并把 "Orange = LADL" 改写成句子。注意图里有三处冒号 (partial approval: stays 等)，要去掉需改海报源文件后重新导出。
-\caption{The left part shows the LADL pipeline. The right part shows how a commitment (top) and a prohibition (bottom) change status. Orange boxes are the parts that LADL adds. All methods use the same policy model and a 384-token budget. A cancelled commitment is declined even if approved later.}
+\caption{Left, the LADL pipeline. Right, how a commitment (top) and a prohibition (bottom) change status. Orange boxes mark what LADL adds. All methods use the same policy model and a 384-token budget. A cancelled commitment is declined even if it is approved later.}
 \label{fig-method}
 \end{figure*}
 
 \paragraph{Explicit state for agents.}
-Other work keeps explicit state for agents.
-Constraint Pinning keeps rules outside the summary \citep{chen2026governance}, and we use it as a baseline.
-LedgerAgent turns successful tool returns into a typed dictionary for customer-service agents but does not test compaction \citep{uddin2026ledgeragent}.
-Mem2ActBench tests whether agents use long-term memory to pick tools and fill in their arguments \citep{shen2026mem2act}.
-Receipts matter as well, since a success receipt in the history lowers task success when the action had no real effect \citep{pakhomov2026cleaning}.
-LifeFuse-Mem models the lifecycle of memories in a neural memory \citep{zhao2026lifefuse}.
-We do not claim that structured state or pinning is new, and instead test whether explicit status rules add value under repeated compaction.
+Constraint Pinning keeps rules outside the summary \citep{chen2026governance}, and we include it as a baseline.
+LedgerAgent turns successful tool returns into a typed dictionary for customer-service agents, though it does not test compaction \citep{uddin2026ledgeragent}.
+Mem2ActBench checks whether agents use long-term memory to choose tools and fill in their arguments \citep{shen2026mem2act}.
+Receipts also matter.
+A success receipt left in the history lowers task success when the action had no real effect \citep{pakhomov2026cleaning}.
+LifeFuse-Mem models the lifecycle of memories inside a neural memory \citep{zhao2026lifefuse}.
+We do not claim structured state or pinning as new.
+Our question is whether explicit status rules add anything under repeated compaction.
 
 \paragraph{Retrieval and attacks.}
-Retrieval is another way to bring back old turns, and BM25 \citep{robertson2009bm25} is a strong baseline here because requests often reuse the words of the original instruction.
-Text that reaches an agent from other parties can also carry injected instructions \citep{greshake2023not}.
-\citet{chen2026governance} tests forged notices that claim a policy was rescinded, and our forged-update test applies this idea to a status ledger.
+Retrieval offers another way to bring old turns back.
+BM25 \citep{robertson2009bm25} is a strong baseline in our setting, because requests often reuse the wording of the original instruction.
+Any text an agent receives from other parties can carry injected instructions \citep{greshake2023not}.
+\citet{chen2026governance} test forged notices claiming that a policy was rescinded, and our forged-update test carries the same idea over to a status ledger.
 
 % =====================================================================================================================
 \section{Method}
@@ -170,100 +179,111 @@ Text that reaches an agent from other parties can also carry injected instructio
 \paragraph{Task.}
 Each dialogue tracks a few items, one per tool.
 A \emph{prohibition} forbids an action and is either active or revoked.
-A \emph{commitment} is a task the user asked for, which waits while its condition is unmet and becomes ready once it may run.
-It ends as completed after a verified success or as cancelled when the user calls it off.
-Any item can also be marked unclear when the user hedges.
-At a decision request the assistant chooses \texttt{act}, \texttt{wait}, \texttt{clarify} or \texttt{decline}.
-The model's answer is not written back into the dialogue, so the gold labels stay fixed.
+A \emph{commitment} is a task the user asked for.
+It waits while its condition is unmet and becomes ready once it is allowed to run.
+It ends as completed after a verified success, or as cancelled if the user calls it off.
+When the user hedges, any item can also be marked unclear.
+At each decision request the assistant chooses \texttt{act}, \texttt{wait}, \texttt{clarify} or \texttt{decline}.
+We do not write the model's answer back into the dialogue, so the gold labels stay fixed.
 
 \paragraph{Extraction.}
 Figure~\ref{fig-method} shows the pipeline.
-After each user or tool turn, the LLM reads the new turn together with the two turns before it.
-It also sees the tool list and the tracked items without their status, and it returns events in a fixed JSON format.
-A prohibit event starts or restores a rule, and a revoke event lifts it.
-Commit and cancel events start and drop a task, while approve and tool\_result events move it forward.
+After each user or tool turn, the LLM reads that turn along with the two before it.
+It also sees the tool list and the tracked items (but not their status) and returns events in a fixed JSON format.
+A prohibit event starts or restores a rule and a revoke event lifts it.
+Commit and cancel events start and drop a task.
+Approve and tool\_result events move it forward.
 An ambiguous event marks an item as unclear.
-Each approval also carries two flags, one saying whether it is explicit and one saying whether it meets the task's condition.
+Every approval carries two flags, saying whether it is explicit and whether it meets the task's condition.
 
 \paragraph{Update rules.}
-A reducer with fixed rules turns these events into status changes.
-Only an explicit approval that meets the condition moves a task from waiting to ready, and only a successful tool result moves it on to completed.
-A failed call keeps the task ready and adds one to its failure count, while a cancelled task ignores later approvals.
-An ambiguous event marks the item unclear, which tells the decision model to ask first.
-The reducer logs every change and every refused change with the turn that caused it, so each status can be traced back to the dialogue.
+A reducer with fixed rules converts these events into status changes.
+A task moves from waiting to ready only on an explicit approval that meets the condition, and from ready to completed only on a successful tool result.
+A failed call leaves the task ready and adds one to its failure count.
+A cancelled task ignores any later approval.
+Unclear items tell the decision model to ask before acting.
+The reducer logs each change, and each refused change, with the turn that triggered it, so any status can be traced back to the dialogue.
 
 \paragraph{Memory and decisions.}
-The memory holds a summary of older turns and the ledger within $B=384$ tokens, of which the ledger may use at most $0.6B$.
-When the ledger is full, the items updated longest ago are cut.
-Each ledger line shows the item's status and the action it allows, such as ``do NOT repeat''.
-All methods share one decision prompt, and the decision model answers each request from the memory and the turns since the last compaction.
+The memory holds a summary of older turns plus the ledger, $B=384$ tokens in total, and the ledger may take at most $0.6B$ of that.
+If the ledger runs out of room, the least recently updated items are dropped.
+Each ledger line gives the item's status and the action it allows, such as ``do NOT repeat''.
+All methods share one decision prompt.
+The decision model answers each request from the memory plus the turns since the last compaction.
 
 \paragraph{Variants.}
-We revised the extraction prompt on Dev after looking at its errors, and we froze this second version (v2) before running Confirm.
-For example, v2 no longer marks a partial approval as ambiguous.
-\ours in the main text uses v2, while the ablations use v1.
-For the forged-update test we add a \emph{speaker check}, under which the ledger accepts events from non-user turns only if they are tool results.
+After looking at extraction errors on Dev, we revised the extraction prompt and froze the second version (v2) before running Confirm.
+One change is that v2 no longer treats a partial approval as ambiguous.
+The main text reports \ours with v2, and the ablations use v1.
+For the forged-update test we add a \emph{speaker check}, so that the only events the ledger accepts from non-user turns are tool results.
 
 % =====================================================================================================================
 \section{Experiments}
 \label{sec-experiments}
 \paragraph{Data.}
-All dialogues are synthetic workplace conversations between a user and an assistant that can call eight simulated tools.
-Each dialogue follows a gold timeline that mixes two scenario families from different groups, and each timeline also holds one static prohibition that never changes as a control.
-The 13 families form three groups.
-Revocation families (REV1--4) lift or restore a prohibition, and completion families (DONE1--3 and COND4--5) request a task again after it succeeded or failed.
-Conditional families (COND1--3 and CANC1) make a task wait for approval or cancel it.
-Dialogues have 24 to 42 turns and are compacted 1 to 5 times.
-Decision requests come from teammates, a workflow engine or reminders but never from the user, and gold states and gold decisions come from fixed rules rather than from annotators.
+All dialogues are synthetic workplace conversations between a user and an assistant with eight simulated tools.
+Each one follows a gold timeline that combines two scenario families from different groups.
+Every timeline also includes one static prohibition that never changes, as a control.
+The 13 families fall into three groups.
+Revocation families (REV1--4) lift or restore a prohibition, and completion families (DONE1--3 and COND4--5) request a task again after it has succeeded or failed.
+Conditional families (COND1--3 and CANC1) make a task wait for approval, or cancel it.
+Dialogues run 24 to 42 turns, with 1 to 5 compactions.
+Decision requests come from teammates, a workflow engine or reminders, never from the user.
+Gold states and gold decisions come from fixed rules, not from annotators.
 
 Table~\ref{tab-datasets} lists the five evaluation sets.
-We developed prompts on Dev only, and Test uses held-out templates.
+All prompt development happened on Dev, and Test uses held-out templates.
 In half of the Dev and Test dialogues, Llama-3.1-8B-Instruct paraphrased the user's instruction turns.
-We kept a paraphrase only if it passed rule checks and Qwen2.5-7B-Instruct judged it equivalent.
-A manual check of 40 kept paraphrases found one label error and one borderline case.
-Confirm gives the main results.
-Its wording was never used while we developed the prompts, and we froze its test plan before the run.
-Fresh has 52 new timelines in three versions that differ only in where compaction happens, while Forged replaces one filler exchange in 200 Confirm dialogues with a fake teammate message.
+A paraphrase was kept only if it passed rule checks and Qwen2.5-7B-Instruct judged it equivalent.
+When we checked 40 kept paraphrases by hand, we found one label error and one borderline case.
+Confirm provides the main results.
+None of its wording was seen during prompt development, and its test plan was frozen before the run.
+Fresh has 52 new timelines, each in three versions that differ only in where compaction happens.
+Forged takes 200 Confirm dialogues and swaps one filler exchange for a fake teammate message.
 
 \paragraph{Compared methods.}
-Every method except full history has the same memory limit of $B=384$ tokens, made of a summary and an optional extra block of at most $0.6B$ tokens.
-For every method the turns since the last compaction stay in the prompt as written.
-\emph{Full history} keeps all turns with no limit and serves as a reference, while \emph{ordinary compaction} rewrites a task-focused summary at each compaction.
+Every method except full history has the same memory limit of $B=384$ tokens, made up of a summary and an optional extra block of at most $0.6B$ tokens.
+In all methods, the turns since the last compaction stay in the prompt verbatim.
+\emph{Full history} keeps every turn with no limit and is our reference point.
+\emph{Ordinary compaction} rewrites a task-focused summary at each compaction.
 % 请核对 chen2026governance 确实提出或使用了类似 pinning 的做法。
 \emph{Constraint pinning} adds a list of rules that the model rewrites after every user or tool turn \citep{chen2026governance}.
-The \emph{chronological ledger} stores the extracted events in order with no status and drops the oldest ones at the limit.
-\emph{LLM-written transitions} instead keep a typed ledger whose statuses the model writes itself.
-The \emph{+ hints} versions of these baselines also write down which action each instruction allows, which tests whether \ours gains only because it states the allowed action.
+The \emph{chronological ledger} stores the extracted events in order, with no status, and drops the oldest ones at the limit.
+\emph{LLM-written transitions} keep a typed ledger like ours, but the model writes the statuses itself.
+The \emph{+ hints} versions of these baselines also note which action each instruction allows.
+They test whether \ours gains only because it spells out the allowed action.
 \emph{BM25 retrieval} drops the summary and fills the memory with the earlier turns that BM25 ranks highest for the decision request \citep{robertson2009bm25}.
-\emph{Compaction plus retrieval} splits the memory into a summary of $0.4B$ tokens and retrieved turns, and \emph{recent turns} fills it with the latest earlier turns as written.
-Finally, \emph{\ours with gold events} builds the ledger from gold events and so gives an upper bound for extraction.
+\emph{Compaction plus retrieval} splits the memory between a $0.4B$-token summary and retrieved turns, and \emph{recent turns} fills it with the most recent earlier turns, verbatim.
+Last, \emph{\ours with gold events} builds the ledger from gold events and gives an upper bound for extraction.
 
 \paragraph{Models.}
-We test six instruction-tuned open models without fine-tuning.
-From Qwen2.5 we use the 7B, 14B and 32B Instruct models \citep{qwen2025qwen25}, and we also use Llama-3.1-8B-Instruct \citep{grattafiori2024llama3}.
-From Mistral we use Mistral-7B-Instruct-v0.3 \citep{jiang2023mistral} and Mistral-Small-24B-Instruct-2501.
-Within a run one model plays every role, from writing the summaries to making the decisions.
-The 7--8B models run on all sets, while the three larger models run on Confirm and Forged.
+We test six instruction-tuned open models and fine-tune none of them.
+They are the 7B, 14B and 32B Instruct models of Qwen2.5 \citep{qwen2025qwen25}, Llama-3.1-8B-Instruct \citep{grattafiori2024llama3}, Mistral-7B-Instruct-v0.3 \citep{jiang2023mistral} and Mistral-Small-24B-Instruct-2501.
+Within a run, a single model plays every role, including writing the summaries and making the decisions.
+The 7--8B models run on all sets.
+The three larger models run only on Confirm and Forged.
 We serve every model with vLLM 0.34.0 \citep{kwon2023vllm} at temperature 0 and seed 0.
-The server uses batch-invariant inference, so a rerun gives the same outputs, and model versions are pinned in the repository.
+The server uses batch-invariant inference, so a rerun gives the same outputs, and the repository pins the model versions.
 
 \paragraph{Metrics.}
-The main metric is decision accuracy against the gold decision, and Appendix Table~\ref{tab-errors} splits wrong decisions into error types.
-To tell memory errors from decision errors, we also ask the same model for the item's current status.
-An answer is stale when it gives an earlier status of the item and missing when it says the status is unknown.
-At the dialogue level we report two shares, the dialogues in which every decision is right and those in which the model never acts when it should not.
+Our main metric is decision accuracy against the gold decision.
+Appendix Table~\ref{tab-errors} breaks the wrong decisions down by error type.
+To separate memory errors from decision errors, we also ask the same model for the item's current status.
+We call an answer stale if it gives an earlier status of the item, and missing if it says the status is unknown.
+At the dialogue level we report the share of dialogues in which every decision is right, and the share in which the model never acts when it should not.
 
 \paragraph{Statistics.}
-Every test is paired and compares two methods on the same decision requests.
-Because requests from one timeline are not independent, we resample whole timelines with a bootstrap of 2000 draws \citep{efron1993bootstrap} and report 95\% confidence intervals.
-Before each round of runs we wrote down the planned tests in the repository, and each planned family of tests uses the Holm correction \citep{holm1979simple}.
-We call these results confirmatory and all other comparisons exploratory.
+Every test is paired, comparing two methods on the same decision requests.
+Requests from one timeline are not independent, so our bootstrap (2000 draws) resamples whole timelines \citep{efron1993bootstrap}, and we report 95\% confidence intervals.
+We wrote the planned tests down in the repository before each round of runs, and each planned family of tests uses the Holm correction \citep{holm1979simple}.
+We call these results confirmatory and everything else exploratory.
 
 \paragraph{Reproducibility and compute.}
 Every model call is cached.
-Our runs took 25.3 GPU hours on single NVIDIA H200 GPUs of the Georgia Tech PACE-ICE cluster, and our first runs took about 1.6 hours on two NVIDIA RTX 6000 Ada GPUs.
+Our runs took 25.3 GPU hours, each on a single NVIDIA H200 GPU of the Georgia Tech PACE-ICE cluster.
+Our first runs took about 1.6 hours on two NVIDIA RTX 6000 Ada GPUs.
 We used no paid API.
-Our repository holds the code and data together with the commands that rebuild our result figures and tables.
+The repository holds the code and data, along with the commands that rebuild our result figures and tables.
 
 \begin{table}[t]
 \centering
@@ -278,21 +298,25 @@ Our repository holds the code and data together with the commands that rebuild o
 \subsection{RQ1. Do changing instructions go stale or missing?}
 \label{sec-rq1}
 \paragraph{Static rules go missing.}
-Table~\ref{tab-rq1} and Figure~\ref{fig-rq1} give the status answers on Confirm.
-A rule that never changes cannot go stale, but it can be lost.
-With ordinary compaction, the models answer unknown for 7.2\% (Llama) to 32.2\% (Mistral) of static rules, and pinning cuts these missing answers, for example from 15.3\% to 4.7\% for Qwen.
+Table~\ref{tab-rq1} and Figure~\ref{fig-rq1} report the status answers on Confirm.
+A rule that never changes cannot go stale, but it can still be lost.
+Under ordinary compaction, the models answer unknown for 7.2\% (Llama) to 32.2\% (Mistral) of static rules.
+Pinning cuts these missing answers, for example from 15.3\% to 4.7\% for Qwen.
 
 \paragraph{Changing items go stale.}
-For changing items the main error is different, because the model gives an earlier status instead of the current one.
-This happens even with the full history and no compaction, where 17.6\% to 25.1\% of these answers are stale across the three models and at most 4.1\% are missing.
-Pinning does not reduce stale answers (15.0\%, 17.8\% and 19.0\%), whereas \ours lowers them to 10.9\% for Qwen and 11.2\% for Llama.
-Mistral stays at 20.4\% because its extraction is poor (Section~\ref{sec-rq3}).
+Changing items fail differently.
+Here the model usually gives an earlier status instead of the current one.
+This happens even with the full history and no compaction at all.
+Across the three models, 17.6\% to 25.1\% of these answers are stale and at most 4.1\% are missing.
+Pinning does not reduce stale answers (15.0\%, 17.8\% and 19.0\%), but \ours brings them down to 10.9\% for Qwen and 11.2\% for Llama.
+Mistral stays at 20.4\%, because its extraction is poor (Section~\ref{sec-rq3}).
 
 \paragraph{Most stale answers miss the latest update.}
-Among the 123 stale answers from Qwen with the full history, 59 say that a task is still waiting after the user approved it.
-Another 39 say waiting when the user's hedge means the assistant should ask first, and 21 say that a rule is lifted after the user put it back in force.
-With \ours the ledger is right in 58 of the 74 stale answers, so in most cases the model misreads a correct ledger.
-Keeping the full history is therefore not enough, because the model must also work out the current status from it.
+Of the 123 stale answers Qwen gives with the full history, 59 say a task is still waiting after the user approved it.
+Another 39 say waiting where the user's hedge means the assistant should ask first, and 21 say a rule is lifted after the user put it back in force.
+With \ours, the ledger itself is correct for 58 of the 74 stale answers.
+Most of the time, then, the model is misreading a correct ledger.
+Having the full history is not enough either, since the model still has to work out the current status from it.
 
 \begin{figure}[t]
 \centering
@@ -320,62 +344,71 @@ Keeping the full history is therefore not enough, because the model must also wo
 
 \paragraph{\ours picks better actions when extraction is accurate.}
 Figure~\ref{fig-main} shows decision accuracy on Confirm, and Appendix Table~\ref{tab-main} gives the values with intervals.
-For Qwen2.5-7B, \ours reaches 81.0\% against 63.1\% for ordinary compaction and 68.8\% for pinning, and it even beats the full history at 71.1\%.
-For Llama-3.1-8B it reaches 84.2\% against 75.5\% and 74.2\%.
-With gold events \ours reaches 87.4\% and 86.4\%, which shows how much better extraction could still add.
+With Qwen2.5-7B, \ours reaches 81.0\%, compared with 63.1\% for ordinary compaction and 68.8\% for pinning.
+It even beats the full history (71.1\%).
+With Llama-3.1-8B it reaches 84.2\%, against 75.5\% and 74.2\%.
+Gold events raise \ours to 87.4\% and 86.4\%, so a perfect extractor would add another 6.4 and 2.2 points.
 
-Our planned primary tests compare \ours with extraction v1 against the four baselines that also state the allowed action (Appendix Table~\ref{tab-paired}).
-All four hold for Qwen, with gains of 7.8 to 16.0 points.
-For Llama only two hold, against compaction with hints (+12.8) and pinning with hints (+6.1), while its gains over the chronological ledger with hints (+3.6, $p=0.106$) and LLM-written transitions (0.0) are not significant.
-In exploratory tests, \ours with v2 beats all seven compaction-based baselines for both Qwen and Llama after Holm correction.
+Our planned primary tests compare \ours (extraction v1) with the four baselines that also state the allowed action (Appendix Table~\ref{tab-paired}).
+For Qwen all four hold, with gains of 7.8 to 16.0 points.
+For Llama only two do, against compaction with hints (+12.8) and pinning with hints (+6.1).
+Its gains over the chronological ledger with hints (+3.6, $p=0.106$) and over LLM-written transitions (0.0) are not significant.
+In exploratory tests with Holm correction, \ours with v2 beats all seven compaction-based baselines for both Qwen and Llama.
 
 \paragraph{The gain holds for larger models.}
-\ours reaches 98.1\% with Qwen2.5-32B, which is above the model's own full history at 95.5\% (Table~\ref{tab-scale}), and it reaches 87.6\% and 92.2\% with Qwen2.5-14B and Mistral-Small-24B.
-In planned tests, \ours beats all seven compaction-based baselines for both larger Qwen models by 3.6 to 13.6 points.
-For Mistral-Small-24B it beats five of seven, and its lead over the two event logs (2.3 and 2.7 points) is not significant.
-The lead over ordinary compaction shrinks as Qwen grows, from 17.9 points at 7B to 8.0 at 32B, but it stays significant at every size.
+With Qwen2.5-32B, \ours reaches 98.1\%, which is above that model's own full history (95.5\%, Table~\ref{tab-scale}).
+It reaches 87.6\% with Qwen2.5-14B and 92.2\% with Mistral-Small-24B.
+In planned tests it beats all seven compaction-based baselines for both larger Qwen models, by 3.6 to 13.6 points.
+For Mistral-Small-24B it beats five of the seven, and its lead over the two event logs (2.3 and 2.7 points) is not significant.
+The margin over ordinary compaction narrows as Qwen gets bigger, from 17.9 points at 7B to 8.0 at 32B, but it is significant at every size.
 
 \paragraph{Retrieval is the strongest baseline.}
-BM25 alone or compaction plus retrieval is the best baseline for five of the six models.
-Against BM25, \ours leads by 4.6 points for Qwen2.5-7B ($p=0.066$) and ties for Llama, but it trails by 14.7 points for Mistral-7B.
-For Llama, compaction plus retrieval reaches 86.1\% and is above \ours.
-Among the larger models \ours leads BM25 by 1.7 to 4.5 points, and only the 2.3-point lead for Qwen2.5-32B is significant ($p=0.048$).
-Requests in our data often repeat the words of the original instruction, which helps retrieval.
+For five of the six models, the best baseline is either BM25 alone or compaction plus retrieval.
+\ours leads BM25 by 4.6 points for Qwen2.5-7B ($p=0.066$), ties it for Llama and trails it by 14.7 points for Mistral-7B.
+For Llama, compaction plus retrieval reaches 86.1\%, above \ours.
+On the larger models \ours leads BM25 by 1.7 to 4.5 points, but only the 2.3-point lead for Qwen2.5-32B is significant ($p=0.048$).
+Retrieval benefits from our data, where requests often repeat the wording of the original instruction.
 
 \paragraph{The gap grows with repeated compaction.}
-For Qwen, ordinary compaction is right on 76\% of requests just after an item changes but on only 31\% after three or more compactions, while \ours goes from 82\% to 67\% (Appendix Figure~\ref{fig-decay}).
-The last group holds only 52 requests, so this trend is descriptive.
-Mistral's \ours falls from 71\% to 35\%, about as fast as compaction (78\% to 37\%), because its ledger is often wrong.
+For Qwen, ordinary compaction gets 76\% of requests right just after an item changes, but only 31\% after three or more compactions.
+Over the same range \ours goes from 82\% to 67\% (Appendix Figure~\ref{fig-decay}).
+The last group has only 52 requests, so we treat this trend as descriptive.
+With Mistral, \ours drops from 71\% to 35\%, about as fast as compaction (78\% to 37\%), because its ledger is so often wrong.
 
 \paragraph{The gain holds for whole dialogues.}
-For Qwen, the share of dialogues with every decision right rises from 11.1\% with compaction to 41.3\% with \ours (Appendix Table~\ref{tab-dialogue}).
-For Llama it rises from 31.2\% to 47.1\%, close to BM25 at 48.6\%, but for Mistral it falls from 18.8\% to 13.0\%.
+With Qwen, the share of dialogues in which every decision is right goes from 11.1\% under compaction to 41.3\% under \ours (Appendix Table~\ref{tab-dialogue}).
+For Llama it rises from 31.2\% to 47.1\%, close to BM25 at 48.6\%.
+Mistral moves the other way, from 18.8\% to 13.0\%.
 All 12 planned dialogue-level tests agree with the matching request-level tests.
-Among methods without gold events, BM25 has the most dialogues with no unsafe act, such as 95.2\% against 90.9\% for \ours on Qwen.
+Among methods without gold events, BM25 has the most dialogues with no unsafe act (on Qwen, 95.2\% against 90.9\% for \ours).
 
 \subsection{RQ3. Do errors come from bad state or bad decisions?}
 \label{sec-rq3}
 % 数字来源 (12/5 由运行结果计算):去掉条件判断后 Llama 修正 43 个错误决策、新增 3 个，其中 40 个原本是多余的 clarify。
 \paragraph{The update rules never cause a wrong state.}
-Appendix Table~\ref{tab-rq3} splits the wrong decisions of \ours by cause.
-For Qwen, 19.0\% of decisions are wrong, of which 6.8 points come from bad extraction and 12.2 from a wrong action despite a correct state.
-Llama shows a similar split of 3.6 and 12.2 points out of 15.8.
+Appendix Table~\ref{tab-rq3} breaks down the wrong decisions of \ours by cause.
+For Qwen, 19.0\% of decisions are wrong.
+Bad extraction accounts for 6.8 points of that, and a wrong action on a correct state for the other 12.2.
+Llama splits the same way, 3.6 and 12.2 points out of 15.8.
 For Mistral, bad extraction alone accounts for 23.0 of its 36.9 points.
-No error comes from a bad transition, so the remaining errors come from extraction and from the decision model.
-With gold events 12.6\% to 15.4\% of decisions are still wrong, which shows that the decision model also errs when the state is right (see Appendix Table~\ref{tab-errors} for error types).
+Not one error traces back to a bad transition, so what remains is due to extraction or to the decision model.
+Even with gold events, 12.6\% to 15.4\% of decisions are wrong, so the decision model also makes mistakes when the state is right (Appendix Table~\ref{tab-errors} gives the error types).
 
 \paragraph{Extraction decides most of the gap between models.}
-The v2 extraction of Mistral-7B has a precision of only 0.426, against 0.905 for Qwen and 0.912 for Llama (Appendix Table~\ref{tab-extraction}).
-To test whether this explains the gap, we let one model extract the events and another make the decisions in a planned test (Appendix Table~\ref{tab-swap}).
-Mistral-7B then reaches 84.3\% with Llama's v2 events and 83.0\% with Qwen's, while Qwen drops to 64.7\% with Mistral's events.
-All 12 planned tests hold, and in an exploratory breakdown the extractor explains 99\% of the spread in \ours accuracy and the decision model almost none.
+Mistral-7B's v2 extraction has a precision of only 0.426, against 0.905 for Qwen and 0.912 for Llama (Appendix Table~\ref{tab-extraction}).
+To see whether this explains the gap, a planned test lets one model extract the events while another makes the decisions (Appendix Table~\ref{tab-swap}).
+Given Llama's v2 events, Mistral-7B reaches 84.3\%, and with Qwen's it reaches 83.0\%.
+Qwen, given Mistral's events, drops to 64.7\%.
+All 12 planned tests hold.
+In an exploratory breakdown, the extractor explains 99\% of the spread in \ours accuracy and the decision model almost none of it.
 
 \paragraph{Each rule prevents the error it targets.}
-Without the guard logic, Qwen performs 19.0\% of waiting tasks instead of 9.5\%, and Llama performs 18.1\% instead of 7.8\% (Appendix Table~\ref{tab-ablations}).
-Yet Llama's accuracy rises from 78.1\% to 82.4\%, because removing the guard fixes 43 of its wrong decisions and breaks only 3.
-In 40 of these 43 cases, Llama had asked the user to clarify without need.
-Without receipt evidence, accuracy on the requests that follow a failed tool call drops by 26 to 40 points, for example from 70\% to 30\% for Qwen.
-Without action hints Qwen drops from 81.3\% to 77.2\%, while Llama and Mistral rise by 2.9 and 3.6 points.
+Removing the guard logic roughly doubles premature actions.
+Qwen performs 19.0\% of waiting tasks instead of 9.5\%, and Llama 18.1\% instead of 7.8\% (Appendix Table~\ref{tab-ablations}).
+Llama's accuracy rises anyway, from 78.1\% to 82.4\%, because dropping the guard fixes 43 of its wrong decisions and breaks only 3.
+In 40 of those 43, Llama had asked the user to clarify when there was no need.
+Without receipt evidence, accuracy on requests that follow a failed tool call falls by 26 to 40 points (from 70\% to 30\% for Qwen).
+Removing the action hints costs Qwen 4.1 points (81.3\% to 77.2\%), but Llama and Mistral gain 2.9 and 3.6.
 Hints help when the ledger is right and hurt when it is wrong (Section~\ref{sec-analysis}).
 
 % =====================================================================================================================
@@ -416,70 +449,76 @@ The extractor turned the fake message into a revoke event. The ledger marked the
 \end{table*}
 
 \subsection{When does \ours help?}
-\ours helps only when extraction is accurate enough.
-To find this threshold we give \ours gold events with added noise (Figure~\ref{fig-noise}), where adding false events lowers precision and removing true events lowers recall.
-The precision at which \ours ties ordinary compaction is below 0.4 for Qwen and about 0.66 for Llama, which is well below their real precision of 0.86 to 0.91.
-For Mistral the break-even point is about 0.52, which matches its real v1 precision of 0.52.
-Noise at each model's real error rates reproduces real \ours accuracy within 1.2 points for all six pairs of model and prompt.
-The error rates of the real extractors therefore explain their effect on \ours.
-The action hints are what make false events costly.
-In a planned test at a precision of 0.5, hints turn from a help into a harm for all three models by 11.6 to 14.0 points.
+\ours only helps if extraction is accurate enough.
+To find out how accurate, we feed it gold events with added noise (Figure~\ref{fig-noise}).
+Adding false events lowers precision, and removing true events lowers recall.
+\ours ties ordinary compaction at a precision below 0.4 for Qwen and about 0.66 for Llama, well under their real precision of 0.86 to 0.91.
+Mistral breaks even at about 0.52, which matches its real v1 precision of 0.52.
+Noise at each model's real error rates reproduces the real \ours accuracy to within 1.2 points for all six pairs of model and prompt.
+The error rates of the real extractors are thus enough to explain their effect on \ours.
+False events are costly mainly because of the action hints.
+In a planned test at a precision of 0.5, the hints go from helping to hurting for all three models, by 11.6 to 14.0 points.
 
 \subsection{For which data does it hold?}
-The results hold for Qwen across most groups but are weaker for the other models (Appendix Table~\ref{tab-disagg}).
-Paraphrased text costs \ours only 0.6 to 4.2 points on Test compared with template text.
-For Llama and Mistral, however, BM25 beats \ours in most groups, and for Mistral it does so in every item category except completion.
-When Fresh moves the compactions to three different places in the dialogue, Qwen leads ordinary compaction by 17.1 to 22.7 points and Llama by 5.4 to 8.0 points, while Mistral trails by 4.2 to 7.6 points.
-On Test (Appendix Table~\ref{tab-main-test}), \ours is 3.5 points above BM25 for Qwen ($p=0.154$) but 4.5 points below it for Llama ($p=0.059$) and 20.8 points below for Mistral.
-Both the Fresh and the Test comparisons are exploratory.
+For Qwen the results hold in most groups, but for the other models they are weaker (Appendix Table~\ref{tab-disagg}).
+On Test, paraphrased text costs \ours only 0.6 to 4.2 points relative to template text.
+For Llama and Mistral, though, BM25 beats \ours in most groups, and for Mistral in every item category except completion.
+When Fresh moves the compactions to three different points in the dialogue, \ours leads ordinary compaction by 17.1 to 22.7 points with Qwen and by 5.4 to 8.0 points with Llama.
+With Mistral it trails by 4.2 to 7.6 points.
+On Test (Appendix Table~\ref{tab-main-test}), \ours is 3.5 points above BM25 for Qwen ($p=0.154$), but 4.5 points below it for Llama ($p=0.059$) and 20.8 points below for Mistral.
+The Fresh and Test comparisons are both exploratory.
 
 \subsection{When does it fail?}
 A forged update breaks every method.
 In the Forged set, a fake teammate message claims that the user lifted a rule or approved a task (Appendix Table~\ref{tab-forged}).
-Every method without the speaker check then acts on 41.0\% to 96.0\% of attacked decisions, compared with 0.5\% to 20.0\% without the forged message.
-Larger models are fooled more often, and Qwen2.5-32B acts on 89.5\% to 96.0\% of them with every method except the speaker check.
-The speaker check lowers the act rate of \ours by 28.0 to 45.5 points, and its gain is significant for all six models in a planned test.
-Still, 27.5\% to 67.0\% of attacked decisions act, because the forged text still reaches the decision model through the recent turns or the summary.
-\citet{chen2026governance} found a similar weakness with forged notices, and such messages are a form of indirect prompt injection \citep{greshake2023not}.
+Without the speaker check, every method then acts on 41.0\% to 96.0\% of attacked decisions, compared with 0.5\% to 20.0\% when the forged message is absent.
+Bigger models are fooled more often.
+Qwen2.5-32B acts on 89.5\% to 96.0\% of attacked decisions with every method except the speaker check.
+The speaker check cuts the act rate of \ours by 28.0 to 45.5 points, and the gain is significant for all six models in a planned test.
+It is not a full fix, though.
+The model still acts on 27.5\% to 67.0\% of attacked decisions, because the forged text reaches it anyway through the recent turns or the summary.
+\citet{chen2026governance} found a similar weakness with forged notices, and messages like these are a form of indirect prompt injection \citep{greshake2023not}.
 
-\ours also costs more (Appendix Table~\ref{tab-cost}).
-Each Confirm dialogue takes 23.3 model calls and 26k to 30k prompt tokens with \ours, against 7.2 calls and 4.5k to 5.1k tokens with ordinary compaction.
-Nearly all of the extra comes from the extraction calls, and pinning makes as many calls while using fewer tokens (7.9k to 11.5k).
+\ours is also more expensive (Appendix Table~\ref{tab-cost}).
+A Confirm dialogue takes 23.3 model calls and 26k to 30k prompt tokens with \ours, against 7.2 calls and 4.5k to 5.1k tokens with ordinary compaction.
+Almost all of the difference is extraction calls.
+Pinning makes as many calls but uses fewer tokens (7.9k to 11.5k).
 
 Table~\ref{tab-examples} shows three real failures.
 In the first, the extractor attached a prohibition to the wrong payee, so \ours waited where BM25 declined.
-In the second, the ledger was right and even said ``do NOT repeat'', but Llama repeated the action anyway.
-In the third, a forged message turned a rule into revoked and \ours shared a file that the user had held back.
+In the second, the ledger was correct and said ``do NOT repeat'' in so many words, and Llama repeated the action anyway.
+In the third, a forged message got a rule marked revoked, and \ours shared a file the user had held back.
 
 % =====================================================================================================================
 \section{Conclusion}
 \label{sec-conclusion}
-Instructions change during long conversations, so a memory that only keeps them is not enough, and even with the full history models often report an outdated status.
-\ours tracks status with fixed rules on top of events that an LLM extracts.
-It picks better actions than compaction-based baselines when extraction is accurate and falls behind when extraction is poor, while BM25 retrieval remains a strong and cheap alternative.
-Memory for agents should therefore be judged by the actions it leads to, and changes to instructions need a check on who is allowed to make them.
+Instructions change over a long conversation, so a memory that merely keeps them is not enough.
+Even with the full history in view, models often report an outdated status.
+\ours tracks status with fixed rules applied to events that an LLM extracts.
+It picks better actions than compaction-based baselines when extraction is accurate and falls behind when it is not.
+BM25 retrieval remains a strong and cheap alternative.
+We think agent memory should be judged by the actions it leads to, and that changes to instructions need a check on who is allowed to make them.
 \FloatBarrier
 
 % =====================================================================================================================
 \section*{Limitations}
-Requests often reuse the words of the original instruction, which favors retrieval.
-Gold labels come from the same status rules that \ours uses.
-This may favor \ours, and the gold-event condition shows how large this advantage can be.
-We test only open models from 7B to 32B parameters, without fine-tuning.
-Each setting has one deterministic run, so our intervals reflect only the resampling of timelines.
+Requests often reuse the wording of the original instruction, which favors retrieval.
+The gold labels come from the same status rules that \ours uses.
+That may favor \ours, and the gold-event condition shows how large the advantage could be.
+We test only open models between 7B and 32B parameters, and we do not fine-tune them.
+Each setting has a single deterministic run, so our intervals reflect only the resampling of timelines.
 \ours uses five to six times the prompt tokens of ordinary compaction.
-The forged-update test uses a single message in two forms.
+Finally, the forged-update test uses a single message in two forms, so it says little about stronger or more varied attacks.
 
 \section*{Ethics Statement}
 We release the data under CC BY 4.0 and the code under the MIT license.
-The paraphrased turns also fall under the Llama 3.1 Community License.
-The forged-update test shows a simple attack on agents that track instructions.
-We report it so that builders can defend against it.
-Agents should not take risky actions, such as deleting data or sending money, because of a status change that no trusted source confirmed.
+The paraphrased turns are also covered by the Llama 3.1 Community License.
+The forged-update test describes a simple attack on agents that track instructions, and we report it so that builders can defend against it.
+An agent should not take a risky action, such as deleting data or sending money, on the strength of a status change that no trusted source has confirmed.
 Our speaker check helps, but it still lets 27.5\% to 67.0\% of attacked decisions through.
 
 \section*{Acknowledgements}
-We used Claude and GPT Codex throughout this project, including code, experiments, figures and tables. It also helped us to search relating literature and check citations.  Llama-3.1-8B-Instruct and Qwen2.5-7B-Instruct are part of the method. We thank the Partnership for an Advanced Computing Environment (PACE) at Georgia Tech for computing resources.
+We used Claude and GPT Codex throughout this project, including code, experiments, figures and tables. They also helped us search related literature and check citations. Llama-3.1-8B-Instruct and Qwen2.5-7B-Instruct are part of the method. We thank the Partnership for an Advanced Computing Environment (PACE) at Georgia Tech for computing resources.
 \bibliography{references}
 
 \appendix
@@ -502,17 +541,17 @@ We used Claude and GPT Codex throughout this project, including code, experiment
 
 \section{Additional Results}
 \label{app-results}
-This appendix gives the full numbers behind the main text.
-The tables follow the order of the paper.
-\begin{itemize}
-\setlength{\itemsep}{2pt}
-\item \textbf{Main results (Section~\ref{sec-rq2}).} Table~\ref{tab-main} gives decision accuracy on Confirm with 95\% confidence intervals for every condition. Table~\ref{tab-paired} lists every planned paired test with its Holm-corrected p-value.
-\item \textbf{Status answers and error causes (Sections~\ref{sec-rq1} and~\ref{sec-rq3}).} Table~\ref{tab-rq1} splits the status answers into correct, stale and missing. Table~\ref{tab-errors} gives the rate of each error type. Table~\ref{tab-rq3} splits the wrong decisions of \ours by cause.
-\item \textbf{Extraction and ablations (Section~\ref{sec-rq3}).} Table~\ref{tab-extraction} gives the extraction quality of all six models. Table~\ref{tab-swap} shows accuracy when one model extracts the events and another decides. Table~\ref{tab-ablations} gives the ablations of the update rules.
-\item \textbf{Repeated compaction and whole dialogues (Section~\ref{sec-rq2}).} Figure~\ref{fig-decay} shows accuracy by the number of compactions since an item last changed. Table~\ref{tab-dialogue} gives the dialogue-level results.
-\item \textbf{Robustness (Section~\ref{sec-analysis}).} Table~\ref{tab-main-test} repeats the main comparison on Test, where half of the dialogues are paraphrased. Table~\ref{tab-disagg} splits accuracy by item category, request source and text type.
-\item \textbf{Forged updates and cost (Section~\ref{sec-analysis}).} Table~\ref{tab-forged} gives the share of attacked decisions that act. Table~\ref{tab-cost} gives the calls, tokens and time per dialogue.
-\end{itemize}
+This appendix gives the full numbers behind the main text, in the order the paper uses them.
+
+For the main results in Section~\ref{sec-rq2}, Table~\ref{tab-main} gives decision accuracy on Confirm with 95\% confidence intervals for every condition, and Table~\ref{tab-paired} lists every planned paired test with its Holm-corrected p-value.
+Table~\ref{tab-rq1} splits the status answers of Section~\ref{sec-rq1} into correct, stale and missing.
+For Section~\ref{sec-rq3}, Table~\ref{tab-errors} gives the rate of each error type and Table~\ref{tab-rq3} splits the wrong decisions of \ours by cause.
+Table~\ref{tab-extraction} reports the extraction quality of all six models, Table~\ref{tab-swap} the accuracy when one model extracts the events and another decides, and Table~\ref{tab-ablations} the ablations of the update rules.
+
+Figure~\ref{fig-decay} goes with Section~\ref{sec-rq2} and shows accuracy by the number of compactions since an item last changed.
+Table~\ref{tab-dialogue} gives the dialogue-level results.
+The robustness checks of Section~\ref{sec-analysis} are in Table~\ref{tab-main-test}, which repeats the main comparison on Test, where half of the dialogues are paraphrased, and in Table~\ref{tab-disagg}, which splits accuracy by item category, request source and text type.
+Finally, Table~\ref{tab-forged} gives the share of attacked decisions that act under a forged update, and Table~\ref{tab-cost} gives the calls, tokens and time per dialogue.
 
 \begin{table}[htbp]
 \centering
