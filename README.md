@@ -221,6 +221,13 @@ python -m src.eval.results_summary --out docs/results_summary.md
 | `tables/datasets.tex` | Timelines, dialogues, and probes per evaluation set | Data files |
 | `figures/fig_disagg.pdf`, `tables/disagg.tex` | Accuracy by item category and request source (Confirm) and by template vs paraphrased text (Test) | Confirm and Test runs, 7-8B models |
 
+Two example tables are written by hand in `paper/main.tex`, with text quoted from the data and the run records:
+
+| Table (label in `paper/main.tex`) | Content | Source |
+|---|---|---|
+| `tab-example` (Introduction) | Confirm probe `C34_v1_p3` with Qwen2.5-7B. Ordinary compaction acts, full history waits, and LADL declines | Dialogue turns in `data/confirm/dialogues.jsonl`. Decisions (`pred_decision`) and ledger state (`ledger_item`) for that `probe_id` in `results/runs_det/qwen2.5-7b-pace-confirm-v1/probes_B384.jsonl` (conditions `summary` and `full`) and `results/runs_det/qwen2.5-7b-pace-confirm-v2/probes_B384.jsonl` (condition `lifecycle`) |
+| `tab-examples` (Analysis) | Three LADL failures. Bad extraction (Qwen2.5-7B, Confirm `C29_v1_p3`), right state but wrong action (Llama-3.1-8B, Confirm `C13_v1_p0`), and a forged update (Qwen2.5-7B, Forged `C01_v0_p2`) | Picked from `results/paper_examples/failure_examples.md`, written by `python -m src.eval.failure_examples --runs results/runs_det --out results/paper_examples/failure_examples.md` |
+
 `paper/main.tex` places every figure and table with a caption and label. `python -m src.eval.check_paper paper/main.tex` checks the paper text against the team's writing rules (no colons, at most three commas per sentence, plain words, every figure and table captioned, labelled, and cited) and that every citation is in `references.bib`.
 
 `tables/milestone_*.tex` belong to the submitted milestone and are not regenerated. `paper/budget_paragraph.tex` is old draft text with old numbers.
