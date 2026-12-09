@@ -333,7 +333,7 @@ Most of the time, then, the model is misreading a correct ledger.
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig_main_accuracy.pdf}
-\caption{Decision accuracy on Confirm for the three 7--8B models. Axes start at 0.4. Error bars are 95\% confidence intervals from a bootstrap over the 52 timelines. Full history has no memory limit. All other conditions use a 384-token memory.}
+\caption{Decision accuracy on Confirm for the three 7--8B models. Error bars are 95\% confidence intervals from a bootstrap over the 52 timelines. Full history has no memory limit. All other conditions use a 384-token memory.}
 \label{fig-main}
 \end{figure*}
 
@@ -475,27 +475,24 @@ In the Forged set, a fake teammate message claims that the user lifted a rule or
 Without the speaker check, every method in the table acts on 41.0\% to 96.0\% of attacked decisions, compared with 0.5\% to 20.0\% when the forged message is absent.
 The largest Qwen model is fooled most often, on 89.5\% to 96.0\% of attacked decisions.
 The speaker check cuts the act rate of \ours by 28.0 to 45.5 points, and its accuracy gain is significant for all six models in a planned test.
-It is not a full fix, though.
-The model still acts on 27.5\% to 67.0\% of attacked decisions, because the forged text reaches it anyway through the recent turns or the summary.
-\citet{chen2026governance} found a similar weakness with forged notices, and messages like these are a form of indirect prompt injection \citep{greshake2023not}.
+But the model still acts on 27.5\% to 67.0\% of attacked decisions, because the forged text reaches it anyway through the recent turns or the summary.
 
 \ours is also more expensive (Appendix Table~\ref{tab-cost}).
 A Confirm dialogue takes 23.3 model calls and 26k to 30k prompt tokens with \ours, against 7.2 calls and 4.5k to 5.1k tokens with ordinary compaction.
-Almost all of the difference is extraction calls.
+Most of the extra cost is extraction.
 Pinning makes as many calls but uses fewer tokens (7.9k to 11.5k).
 
 Table~\ref{tab-examples} shows one real failure each from extraction, from the decision model and from a forged message.
-In the second, the ledger said ``do NOT repeat'' and Llama repeated the action anyway.
 
 % =====================================================================================================================
 \section{Conclusion}
 \label{sec-conclusion}
 Instructions change over a long conversation, so a memory that merely keeps them is not enough.
-Even with the full history in view, models often report an outdated status.
-\ours tracks status with fixed rules applied to events that an LLM extracts.
+Even with the full history, models often report an outdated status.
+\ours applies fixed rules to events that an LLM extracts.
 It picks better actions than compaction-based baselines when extraction is accurate and falls behind when it is not.
 BM25 retrieval remains a strong and cheap alternative.
-We think agent memory should be judged by the actions it leads to, and that changes to instructions need a check on who is allowed to make them.
+We think agent memory should be judged by the actions it leads to, and that agents should check who may change an instruction.
 \FloatBarrier
 
 % =====================================================================================================================
