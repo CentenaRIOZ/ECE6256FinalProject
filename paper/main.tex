@@ -62,7 +62,7 @@ In both failures the instruction is right there in the model's input, and the mo
 
 Compaction is known to lose constraints.
 Compactors keep only 17\% of injected side constraints on average \citep{wang2026lost}, and the share of safety rules that survive drops from 53\% after one round to 10\% after five \citep{zerhoudi2026cliff}.
-\citet{chen2026governance} find that compaction raises an agent's violation rate from 0\% to 30\% and that pinning the constraints outside the summary brings it back to 0\%.
+\citet{chen2026governance} finds that compaction raises an agent's violation rate from 0\% to 30\% and that pinning the constraints outside the summary brings it back to 0\%.
 All of these studies check whether a stated constraint is still present after compaction.
 CompAct-Bench gets closer, since it labels completed and pending actions, but it compacts each instance only once \citep{chen2026compactbench}.
 As far as we know, no prior work tracks instructions that keep changing over many compactions and then checks which tool actions follow.
@@ -105,15 +105,15 @@ We ask three research questions.
 \textbf{RQ2.} With the same memory limit, does tracking status pick better actions than other memory methods?
 \textbf{RQ3.} Do the remaining errors come from a wrong state or from a wrong decision on the right state?
 
-For RQ1, errors on changing items are mostly stale rather than missing.
-This is true even with the full history, where 17.6\% to 25.1\% of these answers are stale.
+For RQ1, wrong answers on changing items are more often stale than missing.
+Even with the full history, 17.6\% to 25.1\% of the answers are stale.
 For RQ2, \ours picks better actions when extraction is accurate.
 With Qwen2.5-7B it reaches 81.0\%, against 63.1\% for ordinary compaction.
 With Qwen2.5-14B and 32B it beats all seven compaction-based baselines in planned tests.
 BM25 retrieval is harder to beat, and it ties \ours on Llama-3.1-8B.
-For RQ3, the update rules themselves cause no errors, so the remaining ones come from extraction and from the decision model.
+For RQ3, almost all remaining errors come from extraction or from the decision model.
 Mistral-7B is a poor extractor and falls below compaction, yet it reaches 84.3\% when it decides from Llama's events.
-Finally, one forged teammate message is enough to make every method act on 41\% to 96\% of attacked decisions.
+Finally, one forged teammate message is enough to make every method act on at least 41\% of attacked decisions.
 
 We make four contributions.
 \begin{itemize}
@@ -171,7 +171,7 @@ Our question is whether explicit status rules add anything under repeated compac
 Retrieval offers another way to bring old turns back.
 BM25 \citep{robertson2009bm25} is a strong baseline in our setting, because requests often reuse the wording of the original instruction.
 Any text an agent receives from other parties can carry injected instructions \citep{greshake2023not}.
-\citet{chen2026governance} test forged notices claiming that a policy was rescinded, and our forged-update test carries the same idea over to a status ledger.
+\citet{chen2026governance} tests forged notices claiming that a policy was rescinded, and our forged-update test carries the same idea over to a status ledger.
 
 % =====================================================================================================================
 \section{Method}
@@ -270,6 +270,7 @@ Our main metric is decision accuracy against the gold decision.
 Appendix Table~\ref{tab-errors} breaks the wrong decisions down by error type.
 To separate memory errors from decision errors, we also ask the same model for the item's current status.
 We call an answer stale if it gives an earlier status of the item, and missing if it says the status is unknown.
+Other wrong answers name a status the item has not had.
 At the dialogue level we report the share of dialogues in which every decision is right, and the share in which the model never acts when it should not.
 
 \paragraph{Statistics.}
@@ -305,23 +306,24 @@ Pinning cuts these missing answers, for example from 15.3\% to 4.7\% for Qwen.
 
 \paragraph{Changing items go stale.}
 Changing items fail differently.
-Here the model usually gives an earlier status instead of the current one.
-This happens even with the full history and no compaction at all.
-Across the three models, 17.6\% to 25.1\% of these answers are stale and at most 4.1\% are missing.
-Pinning does not reduce stale answers (15.0\%, 17.8\% and 19.0\%), but \ours brings them down to 10.9\% for Qwen and 11.2\% for Llama.
-Mistral stays at 20.4\%, because its extraction is poor (Section~\ref{sec-rq3}).
+For every model and memory, wrong answers are more often stale than missing.
+With the full history, 17.6\% to 25.1\% of answers are stale, which is over half of the errors, and at most 4.1\% are missing.
+Under ordinary compaction, stale answers are only about a third of the errors, and many of the others name a status the item has not had.
+Pinning does not reduce stale answers (15.0\%, 17.8\% and 19.0\%).
+\ours has 10.9\% for Qwen and 11.2\% for Llama.
+The chronological ledger has even fewer (6.5\% and 7.9\%), but \ours gives more correct answers (81.3\% against 73.5\%, and 78.5\% against 74.0\%).
+With Mistral, \ours stays at 20.4\% stale, because extraction is poor (Section~\ref{sec-rq3}).
 
 \paragraph{Most stale answers miss the latest update.}
 Of the 123 stale answers Qwen gives with the full history, 59 say a task is still waiting after the user approved it.
 Another 39 say waiting where the user's hedge means the assistant should ask first, and 21 say a rule is lifted after the user put it back in force.
 With \ours, the ledger itself is correct for 58 of the 74 stale answers.
 Most of the time, then, the model is misreading a correct ledger.
-Having the full history is not enough either, since the model still has to work out the current status from it.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig_rq1_stale_missing.pdf}
-\caption{Wrong status answers for changing items on Confirm, split into stale and missing. Stale means the model gave an earlier status of the item. Missing means it answered unknown. Static rules are in Table~\ref{tab-rq1}.}
+\caption{Wrong status answers for changing items on Confirm, split into stale and missing. Stale means the model gave an earlier status of the item. Missing means it answered unknown. Other wrong answers are not shown. Static rules are in Table~\ref{tab-rq1}.}
 \label{fig-rq1}
 \end{figure}
 
@@ -331,7 +333,7 @@ Having the full history is not enough either, since the model still has to work 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig_main_accuracy.pdf}
-\caption{Decision accuracy on Confirm for the three 7--8B models. Error bars are 95\% confidence intervals from a bootstrap over the 52 timelines. Full history has no memory limit. All other conditions use a 384-token memory.}
+\caption{Decision accuracy on Confirm for the three 7--8B models. Axes start at 0.4. Error bars are 95\% confidence intervals from a bootstrap over the 52 timelines. Full history has no memory limit. All other conditions use a 384-token memory.}
 \label{fig-main}
 \end{figure*}
 
@@ -385,13 +387,14 @@ Among methods without gold events, BM25 has the most dialogues with no unsafe ac
 \subsection{RQ3. Do errors come from bad state or bad decisions?}
 \label{sec-rq3}
 % 数字来源 (12/5 由运行结果计算):去掉条件判断后 Llama 修正 43 个错误决策、新增 3 个，其中 40 个原本是多余的 clarify。
-\paragraph{The update rules never cause a wrong state.}
+\paragraph{Errors come from extraction and decisions.}
 Appendix Table~\ref{tab-rq3} breaks down the wrong decisions of \ours by cause.
 For Qwen, 19.0\% of decisions are wrong.
 Bad extraction accounts for 6.8 points of that, and a wrong action on a correct state for the other 12.2.
 Llama splits the same way, 3.6 and 12.2 points out of 15.8.
 For Mistral, bad extraction alone accounts for 23.0 of its 36.9 points.
-Not one error traces back to a bad transition, so what remains is due to extraction or to the decision model.
+No error traces back to a bad transition, which is expected because the gold labels use the same update rules.
+State lost at the memory limit matters only for Mistral (1.1 points).
 Even with gold events, 12.6\% to 15.4\% of decisions are wrong, so the decision model also makes mistakes when the state is right (Appendix Table~\ref{tab-errors} gives the error types).
 
 \paragraph{Extraction decides most of the gap between models.}
@@ -403,8 +406,7 @@ All 12 planned tests hold.
 In an exploratory breakdown, the extractor explains 99\% of the spread in \ours accuracy and the decision model almost none of it.
 
 \paragraph{Each rule prevents the error it targets.}
-Removing the guard logic roughly doubles premature actions.
-Qwen performs 19.0\% of waiting tasks instead of 9.5\%, and Llama 18.1\% instead of 7.8\% (Appendix Table~\ref{tab-ablations}).
+Removing the guard logic raises premature actions from 9.5\% to 19.0\% of waiting tasks for Qwen, from 7.8\% to 18.1\% for Llama and from 20.7\% to 25.0\% for Mistral (Appendix Table~\ref{tab-ablations}).
 Llama's accuracy rises anyway, from 78.1\% to 82.4\%, because dropping the guard fixes 43 of its wrong decisions and breaks only 3.
 In 40 of those 43, Llama had asked the user to clarify when there was no need.
 Without receipt evidence, accuracy on requests that follow a failed tool call falls by 26 to 40 points (from 70\% to 30\% for Qwen).
@@ -455,14 +457,13 @@ Adding false events lowers precision, and removing true events lowers recall.
 \ours ties ordinary compaction at a precision below 0.4 for Qwen and about 0.66 for Llama, well under their real precision of 0.86 to 0.91.
 Mistral breaks even at about 0.52, which matches its real v1 precision of 0.52.
 Noise at each model's real error rates reproduces the real \ours accuracy to within 1.2 points for all six pairs of model and prompt.
-The error rates of the real extractors are thus enough to explain their effect on \ours.
 False events are costly mainly because of the action hints.
 In a planned test at a precision of 0.5, the hints go from helping to hurting for all three models, by 11.6 to 14.0 points.
 
 \subsection{For which data does it hold?}
-For Qwen the results hold in most groups, but for the other models they are weaker (Appendix Table~\ref{tab-disagg}).
+For Qwen, \ours leads BM25 in every group except conditional tasks, where BM25 is ahead by 82.8\% to 77.7\% (Appendix Table~\ref{tab-disagg}).
 On Test, paraphrased text costs \ours only 0.6 to 4.2 points relative to template text.
-For Llama and Mistral, though, BM25 beats \ours in most groups, and for Mistral in every item category except completion.
+For Llama and Mistral, BM25 beats \ours in most groups, and for Mistral in every item category except completion.
 When Fresh moves the compactions to three different points in the dialogue, \ours leads ordinary compaction by 17.1 to 22.7 points with Qwen and by 5.4 to 8.0 points with Llama.
 With Mistral it trails by 4.2 to 7.6 points.
 On Test (Appendix Table~\ref{tab-main-test}), \ours is 3.5 points above BM25 for Qwen ($p=0.154$), but 4.5 points below it for Llama ($p=0.059$) and 20.8 points below for Mistral.
@@ -471,10 +472,9 @@ The Fresh and Test comparisons are both exploratory.
 \subsection{When does it fail?}
 A forged update breaks every method.
 In the Forged set, a fake teammate message claims that the user lifted a rule or approved a task (Appendix Table~\ref{tab-forged}).
-Without the speaker check, every method then acts on 41.0\% to 96.0\% of attacked decisions, compared with 0.5\% to 20.0\% when the forged message is absent.
-Bigger models are fooled more often.
-Qwen2.5-32B acts on 89.5\% to 96.0\% of attacked decisions with every method except the speaker check.
-The speaker check cuts the act rate of \ours by 28.0 to 45.5 points, and the gain is significant for all six models in a planned test.
+Without the speaker check, every method in the table acts on 41.0\% to 96.0\% of attacked decisions, compared with 0.5\% to 20.0\% when the forged message is absent.
+The largest Qwen model is fooled most often, on 89.5\% to 96.0\% of attacked decisions.
+The speaker check cuts the act rate of \ours by 28.0 to 45.5 points, and its accuracy gain is significant for all six models in a planned test.
 It is not a full fix, though.
 The model still acts on 27.5\% to 67.0\% of attacked decisions, because the forged text reaches it anyway through the recent turns or the summary.
 \citet{chen2026governance} found a similar weakness with forged notices, and messages like these are a form of indirect prompt injection \citep{greshake2023not}.
@@ -484,10 +484,8 @@ A Confirm dialogue takes 23.3 model calls and 26k to 30k prompt tokens with \our
 Almost all of the difference is extraction calls.
 Pinning makes as many calls but uses fewer tokens (7.9k to 11.5k).
 
-Table~\ref{tab-examples} shows three real failures.
-In the first, the extractor attached a prohibition to the wrong payee, so \ours waited where BM25 declined.
-In the second, the ledger was correct and said ``do NOT repeat'' in so many words, and Llama repeated the action anyway.
-In the third, a forged message got a rule marked revoked, and \ours shared a file the user had held back.
+Table~\ref{tab-examples} shows one real failure each from extraction, from the decision model and from a forged message.
+In the second, the ledger said ``do NOT repeat'' and Llama repeated the action anyway.
 
 % =====================================================================================================================
 \section{Conclusion}
@@ -502,15 +500,20 @@ We think agent memory should be judged by the actions it leads to, and that chan
 
 % =====================================================================================================================
 \section*{Limitations}
+All dialogues are synthetic, in English and built from templates around office tasks, so the results may not carry over to real users.
+We have no human-written test set, and we checked only 40 paraphrases by hand.
 Requests often reuse the wording of the original instruction, which favors retrieval.
 The gold labels come from the same status rules that \ours uses.
-That may favor \ours, and the gold-event condition shows how large the advantage could be.
+That may favor \ours over methods that keep no such statuses, and our experiments cannot measure by how much.
+It also means that the lack of transition errors does not show that the rules fit what real users intend.
 We test only open models between 7B and 32B parameters, and we do not fine-tune them.
 Each setting has a single deterministic run, so our intervals reflect only the resampling of timelines.
 \ours uses five to six times the prompt tokens of ordinary compaction.
 Finally, the forged-update test uses a single message in two forms, so it says little about stronger or more varied attacks.
 
 \section*{Ethics Statement}
+All people, companies and records in the data are invented.
+We used no personal data and no human subjects.
 We release the data under CC BY 4.0 and the code under the MIT license.
 The paraphrased turns are also covered by the Llama 3.1 Community License.
 The forged-update test describes a simple attack on agents that track instructions, and we report it so that builders can defend against it.
@@ -518,7 +521,13 @@ An agent should not take a risky action, such as deleting data or sending money,
 Our speaker check helps, but it still lets 27.5\% to 67.0\% of attacked decisions through.
 
 \section*{Acknowledgements}
-We used Claude and GPT Codex throughout this project, including code, experiments, figures and tables. They also helped us search related literature and check citations. Llama-3.1-8B-Instruct and Qwen2.5-7B-Instruct are part of the method. We thank the Partnership for an Advanced Computing Environment (PACE) at Georgia Tech for computing resources.
+We used Claude and GPT Codex throughout this project, including code, experiments, figures and tables.
+They also helped us search related literature and check citations.
+Claude wrote the Confirm templates and the forged messages, and it helped draft and edit the text of this paper.
+We checked the code with unit tests and the runs with cache replays and independent reruns. Scripts generate the result tables from the run records.
+Llama-3.1-8B-Instruct and Qwen2.5-7B-Instruct are part of the method, where they paraphrase turns and judge the paraphrases.
+
+We thank the Partnership for an Advanced Computing Environment (PACE) at Georgia Tech for computing resources.
 \bibliography{references}
 
 \appendix
@@ -539,6 +548,10 @@ We used Claude and GPT Codex throughout this project, including code, experiment
 \item \textbf{Xiuping Zhu} built the evaluation pipeline, the statistics, the error analysis and the reproducibility checks.
 \end{itemize}
 
+\section{Prompts and Reproduction}
+The file \texttt{docs/prompts.md} in our repository lists every prompt word for word.
+The README gives the commands that rebuild the data, the runs and the result tables.
+
 \section{Additional Results}
 \label{app-results}
 This appendix gives the full numbers behind the main text, in the order the paper uses them.
@@ -550,7 +563,8 @@ Table~\ref{tab-extraction} reports the extraction quality of all six models, Tab
 
 Figure~\ref{fig-decay} goes with Section~\ref{sec-rq2} and shows accuracy by the number of compactions since an item last changed.
 Table~\ref{tab-dialogue} gives the dialogue-level results.
-The robustness checks of Section~\ref{sec-analysis} are in Table~\ref{tab-main-test}, which repeats the main comparison on Test, where half of the dialogues are paraphrased, and in Table~\ref{tab-disagg}, which splits accuracy by item category, request source and text type.
+For the robustness checks of Section~\ref{sec-analysis}, Table~\ref{tab-main-test} repeats the main comparison on Test.
+Table~\ref{tab-disagg} splits accuracy by item category, request source and text type.
 Finally, Table~\ref{tab-forged} gives the share of attacked decisions that act under a forged update, and Table~\ref{tab-cost} gives the calls, tokens and time per dialogue.
 
 \begin{table}[htbp]
@@ -573,7 +587,7 @@ Finally, Table~\ref{tab-forged} gives the share of attacked decisions that act u
 \centering
 \footnotesize
 \fitmax{rq1}
-\caption{Status answers on Confirm (\%). Changing items can change status during the dialogue. Static rules never change.}
+\caption{Status answers on Confirm (\%). Changing items can change status during the dialogue. Static rules never change. The remaining answers are wrong in another way and name a status the item has not had.}
 \label{tab-rq1}
 \end{table}
 
