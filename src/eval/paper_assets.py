@@ -206,22 +206,27 @@ def fig_errors(err: pd.DataFrame, out: Path):
 
 
 def fig_rq1(rq1: pd.DataFrame, out: Path):
+    """Drawn at the printed column width (3.03 in), so the font sizes below are the sizes on paper."""
     plt = setup_mpl()
-    conds = ["summary", "pinning", "chrono_v2", "retrieval", "lifecycle_v2", "full"]
-    fig, axes = plt.subplots(1, len(SMALL), figsize=(7.2, 3.0), sharey=True)
+    conds = ["full", "summary", "pinning", "retrieval", "chrono_v2", "lifecycle_v2"]
+    fig, axes = plt.subplots(1, len(SMALL), figsize=(3.03, 1.5), sharex=True, sharey=True)
     for ax, m in zip(axes, SMALL):
         s = rq1[(rq1.model == m) & rq1.mutable].set_index("condition")
-        x = np.arange(len(conds))
-        stale = [s.loc[c, "stale"] for c in conds]
-        missing = [s.loc[c, "missing"] for c in conds]
-        ax.bar(x, stale, 0.6, color="#b5507a", label="Stale (an earlier status)")
-        ax.bar(x, missing, 0.6, bottom=stale, color="#c3c2b7", label="Missing (unknown)")
-        ax.set_xticks(x, [NAME[c].replace(" (reference)", "") for c in conds], rotation=40, ha="right", fontsize=7)
-        ax.set_title(SIZE_NAME[m], fontsize=9, color="#0b0b0b")
-    axes[0].set_ylabel("Share of status answers\n(changing items)", fontsize=8)
+        y = np.arange(len(conds))
+        stale = [100 * s.loc[c, "stale"] for c in conds]
+        missing = [100 * s.loc[c, "missing"] for c in conds]
+        ax.barh(y, stale, 0.65, color="#b5507a", label="Stale")
+        ax.barh(y, missing, 0.65, left=stale, color="#c3c2b7", label="Missing")
+        ax.set_yticks(y, [NAME[c].replace(" (reference)", "") for c in conds])
+        ax.set_xticks([0, 15, 30])
+        ax.set_xlim(0, 34)
+        ax.tick_params(labelsize=7, length=0, pad=2)
+        ax.set_title(SIZE_NAME[m], fontsize=6.5, color="#0b0b0b", pad=3)
+    axes[0].invert_yaxis()
     h, l = axes[0].get_legend_handles_labels()
-    fig.legend(h, l, loc="lower center", ncol=2, fontsize=7.5)
-    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.subplots_adjust(left=0.365, right=0.985, top=0.91, bottom=0.235, wspace=0.16)
+    fig.text(0.01, 0.035, "% of status answers", fontsize=7, color="#52514e")
+    fig.legend(h, l, loc="lower right", ncol=2, fontsize=7, borderaxespad=0.1, handlelength=1.2, columnspacing=1.2)
     save(fig, out / "fig_rq1_stale_missing.pdf")
     plt.close(fig)
 

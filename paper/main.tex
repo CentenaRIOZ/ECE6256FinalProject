@@ -1,5 +1,5 @@
 \documentclass[11pt]{article}
-\usepackage[final]{acl}
+\usepackage[preprint]{acl}  % like final, but with page numbers
 \usepackage{times}
 \usepackage{latexsym}
 \usepackage[T1]{fontenc}
@@ -63,7 +63,7 @@ In both failures the instruction is right there in the model's input, and the mo
 Compaction is known to lose constraints.
 Compactors keep only 17\% of injected side constraints on average \citep{wang2026lost}, and the share of safety rules that survive drops from 53\% after one round to 10\% after five \citep{zerhoudi2026cliff}.
 \citet{chen2026governance} finds that compaction raises an agent's violation rate from 0\% to 30\% and that pinning the constraints outside the summary brings it back to 0\%.
-All of these studies check whether a stated constraint is still present after compaction.
+These studies test whether a fixed constraint is kept and obeyed after compaction.
 CompAct-Bench gets closer, since it labels completed and pending actions, but it compacts each instance only once \citep{chen2026compactbench}.
 As far as we know, no prior work tracks instructions that keep changing over many compactions and then checks which tool actions follow.
 
@@ -483,6 +483,7 @@ Most of the extra cost is extraction.
 Pinning makes as many calls but uses fewer tokens (7.9k to 11.5k).
 
 Table~\ref{tab-examples} shows one real failure each from extraction, from the decision model and from a forged message.
+In the second, the ledger said ``do NOT repeat'' and Llama repeated the action anyway.
 
 % =====================================================================================================================
 \section{Conclusion}
@@ -494,6 +495,7 @@ It picks better actions than compaction-based baselines when extraction is accur
 BM25 retrieval remains a strong and cheap alternative.
 We think agent memory should be judged by the actions it leads to, and that agents should check who may change an instruction.
 \FloatBarrier
+\newpage  % ends the column here, so LaTeX does not stretch the space under the Conclusion heading
 
 % =====================================================================================================================
 \section*{Limitations}
@@ -518,22 +520,16 @@ An agent should not take a risky action, such as deleting data or sending money,
 Our speaker check helps, but it still lets 27.5\% to 67.0\% of attacked decisions through.
 
 \section*{Acknowledgements}
-We used Claude and GPT Codex throughout this project, including code, experiments, figures and tables.
-They also helped us search related literature and check citations.
-Claude wrote the Confirm templates and the forged messages, and it helped draft and edit the text of this paper.
-We checked the code with unit tests and the runs with cache replays and independent reruns. Scripts generate the result tables from the run records.
-Llama-3.1-8B-Instruct and Qwen2.5-7B-Instruct are part of the method, where they paraphrase turns and judge the paraphrases.
-
-We thank the Partnership for an Advanced Computing Environment (PACE) at Georgia Tech for computing resources.
+We used Claude and GPT Codex throughout this project, including code, experiments, figures and tables. They also helped us search related literature and check citations. Llama-3.1-8B-Instruct and Qwen2.5-7B-Instruct are part of the method. We thank the Partnership for an Advanced Computing Environment (PACE) at Georgia Tech for computing resources.
 \bibliography{references}
 
 \appendix
-\onecolumn
-\setcounter{topnumber}{4}\setcounter{bottomnumber}{3}\setcounter{totalnumber}{8}
-\renewcommand{\topfraction}{0.95}\renewcommand{\bottomfraction}{0.9}
-\renewcommand{\textfraction}{0.05}\renewcommand{\floatpagefraction}{0.85}
-\setlength{\floatsep}{8pt plus 2pt minus 2pt}\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
-\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+% Let several page-wide tables share one appendix page.
+\setcounter{dbltopnumber}{4}\renewcommand{\dbltopfraction}{0.95}\renewcommand{\dblfloatpagefraction}{0.7}
+% On pages with only tables, start at the top and keep normal gaps instead of spreading the tables out.
+\makeatletter
+\setlength{\@dblfptop}{0pt}\setlength{\@dblfpsep}{20pt plus 4pt minus 4pt}\setlength{\@dblfpbot}{0pt plus 1fil}
+\makeatother
 
 \section{Team Contributions}
 \label{app-contributions}
@@ -564,115 +560,115 @@ For the robustness checks of Section~\ref{sec-analysis}, Table~\ref{tab-main-tes
 Table~\ref{tab-disagg} splits accuracy by item category, request source and text type.
 Finally, Table~\ref{tab-forged} gives the share of attacked decisions that act under a forged update, and Table~\ref{tab-cost} gives the calls, tokens and time per dialogue.
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{main}
 \caption{Decision accuracy (\%) on Confirm with 95\% confidence intervals in brackets. Event conditions use extraction v2 unless marked v1.}
 \label{tab-main}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{paired}
 \caption{Planned paired tests on Confirm. Differences are in points. P-values come from a timeline bootstrap with 2,000 resamples and Holm correction within each family. Confirmed means a positive difference with a corrected p-value below 0.05.}
 \label{tab-paired}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{rq1}
 \caption{Status answers on Confirm (\%). Changing items can change status during the dialogue. Static rules never change. The remaining answers are wrong in another way and name a status the item has not had.}
 \label{tab-rq1}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{errors}
 \caption{Error rates on Confirm (\%). Violation means acting when a rule or a cancellation forbids it. Premature means acting before the condition is met. Duplicate means repeating a completed action. The other columns cover clarification and refusing allowed actions.}
 \label{tab-errors}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{rq3}
 \caption{Causes of wrong LADL decisions on Confirm as a share of all probes (\%). Bad extraction means the extracted events for the item differ from the gold events. Lost state means the item was cut from the ledger at the memory limit.}
 \label{tab-rq3}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{extraction}
 \caption{Event extraction quality on Confirm against gold events. P, R and F1 are precision, recall and F1 for extraction prompts v1 and v2.}
 \label{tab-extraction}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{swap}
 \caption{LADL accuracy on Confirm (\%) when one model extracts the events and another model makes the decisions. Columns give the extractor and the prompt version.}
 \label{tab-swap}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{ablations}
 \caption{Ablations of LADL with extraction v1 on Confirm (\%). Premature is the share of waiting tasks that the model performs. Retry is accuracy on requests that follow a failed tool call.}
 \label{tab-ablations}
-\end{table}
+\end{table*}
 
-\begin{figure}[htbp]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=0.55\linewidth]{figures/fig_decay.pdf}
+\includegraphics[width=\linewidth]{figures/fig_decay.pdf}
 \caption{Decision accuracy on Confirm by the number of compactions since the item last changed. The 3+ group holds few probes, so these trends are descriptive.}
 \label{fig-decay}
-\end{figure}
+\end{figure*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{dialogue}
 \caption{Dialogue-level results on Confirm (\%). All correct counts dialogues in which every decision is right. No unsafe act counts dialogues in which the model never acts when the right decision is not to act.}
 \label{tab-dialogue}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{main_test}
 \caption{Decision accuracy (\%) on Test with 95\% confidence intervals in brackets. Test uses held-out wording and half of its dialogues are paraphrased.}
 \label{tab-main-test}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{disagg}
 \caption{Decision accuracy (\%) by group. Comp. is ordinary compaction and BM25 is BM25 retrieval.}
 \label{tab-disagg}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{forged}
 \caption{Share of attacked decisions that act (\%) on the forged-update set. Values in parentheses are the same decisions without the forged message.}
 \label{tab-forged}
-\end{table}
+\end{table*}
 
-\begin{table}[htbp]
+\begin{table*}[t]
 \centering
 \footnotesize
 \fitmax{cost}
 \caption{Cost per Confirm dialogue. Calls and prompt tokens count all model requests. Upkeep tokens are the part spent on keeping memory up to date. Ranges span the three 7--8B models.}
 \label{tab-cost}
-\end{table}
+\end{table*}
 
 \end{document}
